@@ -1692,6 +1692,29 @@ body.riding #nav{display:none}
       }
       return { msg: 'Logged ' + mins + ' min · +' + fmt(r.txn.points) + ' P' + (r.capped ? ' (daily cap reached)' : '') };
     },
+    // A journey run on the big screen (a computer), logged on the phone by scanning its code at the end.
+    // The code can only be logged once, and only for the minutes it says were ridden.
+    journeyLog(s, a, now) {
+      const id = String(a.id || '').slice(0, 40); if (!/^[a-z0-9]{6,40}$/i.test(id)) fail('That code is not from the big screen.');
+      const start = Math.round(num(a.start)), mins = Math.round(num(a.mins)), planned = Math.round(num(a.planned, mins));
+      if (!(start > 0) || start > now.getTime() + 10 * 60000) fail('That journey starts in the future. Check the clock on the computer.');
+      if (!(mins >= 1) || mins > 300 || mins > planned + 1) fail('That code has no minutes to log.');
+      if (mins > Math.ceil((now.getTime() - start) / 60000) + 10) fail('That code has more minutes than have passed since it started.');
+      const dest = cityOf(a.dest || {}) || cityOf({ key: 'london' });
+      const name = String(a.subject || '').trim().toLowerCase();
+      const sub = s.subjects.find((x) => !x.archived && (x.id === a.subjectId || x.name.toLowerCase() === name || stripEmoji(x.name).trim().toLowerCase() === name));
+      const act0 = activity(s, 'study') || s.activities.find((x) => x.countsAsStudy) || s.activities[0];
+      const day = dayKey(new Date(Math.min(start, now.getTime())));
+      const checks = (Array.isArray(a.checklist) ? a.checklist : []).slice(0, 3).map((c) => ({ text: String((c && c.text) || c || '').slice(0, 120), done: !!(c && c.done) })).filter((c) => c.text);
+      const r = logActivity(s, { activityId: act0.id, qty: mins, subjectId: sub ? sub.id : '', date: day, source: 'train', key: 'big:' + id, note: checks.map((c) => c.text).join(' · ').slice(0, 500), allowArchived: true }, now);
+      if (r.duplicate) return { msg: 'This journey was already logged.', duplicate: true };
+      const full = !!a.full && mins >= planned;
+      r.txn.trip = { dest: { key: dest.key, name: dest.name, local: dest.local, reading: dest.reading, lang: dest.lang }, no: 'BIG', planned, full, checklist: checks, bigScreen: true, weather: WEATHERS.includes(a.weather) ? a.weather : 'clear' };
+      if (a.topic) r.txn.trip.topic = { idx: -1, name: String(a.topic).slice(0, 80) };
+      if (full) s.passport.push({ key: dest.key, name: dest.name, local: dest.local, reading: dest.reading, date: day, subjectId: sub ? sub.id : '', minutes: mins, txn: r.txn.id });
+      const place = (dest.local !== dest.name ? dest.local + ' ' : '') + dest.name;
+      return { msg: (full ? 'Arrived in ' + place + ' · new stamp · ' : 'Logged from the big screen · ') + mins + ' min' + (sub ? ' ' + sub.name : '') + ' · +' + fmt(r.txn.points) + ' P' + (r.capped ? ' (daily cap reached)' : ''), stamp: full };
+    },
     redeem(s, a, now) {
       const today = dayKey(now), r = s.rewards.find((x) => x.id === a.rewardId); if (!r) fail('Reward not found.');
       const st = rewardStatus(s, r, today);
@@ -1895,7 +1918,7 @@ body.riding #nav{display:none}
   };
 })();</script><script>try{(function TrainScene() {
   'use strict';
-  const W = 192, H = 132;
+  let W = 192; const H = 132; // W grows to 236 (16:9-ish) for the big screen; layers are wider than either
   const SUNRISE = [8, 7.4, 6.4, 6.3, 5.3, 4.8, 5, 5.8, 6.6, 7.4, 7.2, 8], SUNSET = [16.3, 17.3, 18.1, 19.9, 20.7, 21.3, 21.1, 20.3, 19.2, 18.1, 16.4, 15.9];
   function timeOfDay(d) {
     d = d || new Date(); const h = d.getHours() + d.getMinutes() / 60, m = d.getMonth();
@@ -2896,7 +2919,14 @@ body.riding #nav{display:none}
     if (lang === 'en' && stop.label) { g.fillStyle = '#c8d2f0'; g.font = '700 6px -apple-system, Inter, sans-serif'; g.fillText(stop.label, sx + sw / 2, sy + 21); }
     return c;
   }
-  function platform(g, stop, lang, city) { g.drawImage(stationCanvas(stop, lang, rng(9), city), 0, 0); }
+  function stationAt(stop, lang, r, city) {
+    if (W === 192) return stationCanvas(stop, lang, r, city);
+    const keep = W; W = 192; let base; try { base = stationCanvas(stop, lang, r, city); } finally { W = keep; }
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+    const dx = Math.floor((W - 192) / 2); g.drawImage(base, dx, 0); g.drawImage(base, 192 - dx, 0, dx, H, 0, 0, dx, H); g.drawImage(base, 0, 0, W - 192 - dx, H, dx + 192, 0, W - 192 - dx, H);
+    return c;
+  }
+  function platform(g, stop, lang, city) { g.drawImage(stationAt(stop, lang, rng(9), city), 0, 0); }
 
 
   // ---------- weather on the window: rain streaks that run sideways at speed and straight down when stopped,
@@ -2921,7 +2951,30 @@ body.riding #nav{display:none}
       for (const f of ps) { f.p += dt * 1.5; f.x += (-(8 + 110 * v) * f.s + Math.sin(f.p) * 6) * dt; f.y += (14 + 10 * f.s) * dt; if (f.x < -4 || f.y > H + 4) { f.x = Math.random() * (W + 30); f.y = -4; } g.fillRect(Math.round(f.x), Math.round(f.y), f.s > 1.1 ? 2 : 1, f.s > 1.1 ? 2 : 1); }
     }
   }
+  // ---------- moving details: birds, drifting clouds, a plane now and then, boats on the water
+  const WATER = { paris: [108, 2], naples: [99, -1], hongkong: [109, 2], rio: [101, -1], lagos: [102, -1], seoul: [109, 2], osaka: [111, 2], shanghai: [107, 2], chongqing: [106, 2], hakuba: [108, 2] };
+  function makeMovers(city) {
+    const m = { birds: [], clouds: [], plane: null, planeIn: 20 + Math.random() * 40, boats: [] };
+    if (city === 'space') { m.ufo = { x: -20, y: 30, wait: 15 + Math.random() * 20 }; return m; }
+    for (let i = 0; i < 3; i++) m.birds.push({ x: Math.random() * W, y: 14 + Math.random() * 34, vx: -(4 + Math.random() * 5), ph: Math.random() * 6 });
+    for (let i = 0; i < 2; i++) m.clouds.push({ x: Math.random() * W, y: 8 + Math.random() * 26, w: 14 + Math.floor(Math.random() * 18), vx: -(0.6 + Math.random() * 0.8) });
+    const wt = WATER[city]; if (wt) for (let i = 0; i < 2; i++) m.boats.push({ x: i * W * 0.7 + Math.random() * 40, y: wt[0], layer: wt[1], vx: (i % 2 ? 1 : -1) * (2 + Math.random() * 3), kind: i % 2 });
+    return m;
+  }
+  function drawSkyMovers(g, m, v, dt) {
+    if (m.ufo) { const u = m.ufo; if (u.wait > 0) u.wait -= dt; else { u.x += 22 * dt; u.y = 30 + Math.sin(u.x / 18) * 6; R(g, u.x - 6, u.y, 13, 2, '#9aa4b4'); R(g, u.x - 3, u.y - 2, 7, 2, '#5ac8ff'); P(g, u.x - 5 + (Math.floor(u.x) % 3) * 4, u.y + 1, '#ffd98a'); if (u.x > W + 20) { u.x = -20; u.wait = 25 + Math.random() * 30; } } return; }
+    if (TOD !== 'night') for (const c of m.clouds) { c.x += (c.vx - 0.4 * v) * dt; if (c.x < -c.w - 4) { c.x = W + 4; c.y = 8 + Math.random() * 26; } g.globalAlpha = TOD === 'sunset' ? 0.7 : 0.85; for (let i = 0; i < c.w; i++) { const h = Math.round(2 + Math.sin(i / c.w * Math.PI) * 3); R(g, c.x + i, c.y - h, 1, h, TOD === 'sunset' ? '#ffd6c0' : '#ffffff'); } g.globalAlpha = 1; }
+    if (TOD !== 'night') for (const b of m.birds) { b.ph += dt * 9; b.x += (b.vx - 3 * v) * dt; if (b.x < -6) { b.x = W + 6 + Math.random() * 60; b.y = 14 + Math.random() * 34; } const up = Math.sin(b.ph) > 0, col = TOD === 'sunset' ? '#3a2a3a' : '#2a3038'; P(g, b.x, b.y, col); P(g, b.x - 1, b.y - (up ? 1 : 0), col); P(g, b.x + 1, b.y - (up ? 1 : 0), col); if (up) { P(g, b.x - 2, b.y - 1, col); P(g, b.x + 2, b.y - 1, col); } }
+    if (!m.plane) { m.planeIn -= dt; if (m.planeIn <= 0) m.plane = { x: W + 10, y: 10 + Math.random() * 16 }; }
+    else { const p = m.plane; p.x -= 9 * dt; R(g, p.x, p.y, 6, 1, TOD === 'night' ? '#3a3e56' : '#e8ecf0'); P(g, p.x + 2, p.y - 1, TOD === 'night' ? '#3a3e56' : '#e8ecf0'); if (Math.floor(p.x * 2) % 6 < 2) P(g, p.x + 5, p.y, '#ff5a5a'); if (TOD !== 'night') { g.globalAlpha = 0.35; R(g, p.x + 6, p.y, 14, 1, '#ffffff'); g.globalAlpha = 1; } if (p.x < -24) { m.plane = null; m.planeIn = 40 + Math.random() * 60; } }
+  }
+  function drawBoats(g, m, layerIdx, speed, v, dt) {
+    for (const b of m.boats) { if (b.layer !== layerIdx) continue; b.x += (b.vx - speed * v) * dt; if (b.x < -24) b.x = W + 20 + Math.random() * 60; if (b.x > W + 24) b.x = -24;
+      const hull = tone(b.kind ? '#f4f4f0' : '#c8322a'); R(g, b.x, b.y, 12, 2, hull); R(g, b.x + 3, b.y - 2, 6, 2, tone('#e8ecf0')); P(g, b.x + 4, b.y - 1, TOD === 'night' ? '#ffd98a' : tone('#3a4a5a'));
+      g.globalAlpha = 0.5; R(g, b.x + (b.vx > 0 ? -4 : 12), b.y + 2, 4, 1, '#ffffff'); g.globalAlpha = 1; }
+  }
   function mount(canvas, opts) {
+    W = opts && opts.wide ? (typeof opts.wide === 'number' ? Math.max(192, Math.min(340, Math.round(opts.wide))) : 236) : 192;
     canvas.width = W; canvas.height = H;
     const g = canvas.getContext('2d'); g.imageSmoothingEnabled = false;
     let o = Object.assign({ city: 'london', moving: true, stop: null, lang: 'en', seed: 7, weather: 'clear' }, opts), scene = null, key = '', off = [0, 0, 0, 0, 0], v = 0, poleOff = 0, last = 0, raf = 0, dead = false;
@@ -2950,7 +3003,7 @@ body.riding #nav{display:none}
         g.globalAlpha = 1;
       }
     }
-    let ps = null, psKind = '', flash = 0, nextBolt = 6 + Math.random() * 10;
+    let ps = null, psKind = '', flash = 0, nextBolt = 6 + Math.random() * 10, movers = makeMovers(o.city);
     const todFor = () => (o.city === 'space' ? 'day' : (o.tod || timeOfDay()));
     function ensure() { const tod = todFor(); const k = o.city + '|' + tod + '|' + o.seed; if (k !== key) { TOD = tod; scene = build(o.city, o.seed); key = k; } }
     function frame(ts) {
@@ -2961,12 +3014,14 @@ body.riding #nav{display:none}
       v += (target - v) * Math.min(1, dt * 0.6);
       if (o.stop) {
         const k = o.stop[0] + '|' + o.lang + '|' + (o.stop.label || '') + '|' + TOD;
-        if (k !== stKey) { if (!st || leaving || p < 0.05) { st = stationCanvas(o.stop, o.lang, rng(9), o.city); stKey = k; if (p < 0.05) { p = 0; leaving = false; } } }
+        if (k !== stKey) { if (!st || leaving || p < 0.05) { st = stationAt(o.stop, o.lang, rng(9), o.city); stKey = k; if (p < 0.05) { p = 0; leaving = false; } } }
         if (!leaving) p = Math.min(1, p + dt / 7);
       } else if (st && p > 0) { leaving = true; p = Math.max(0, p - dt / 9); if (p <= 0) { st = null; stKey = ''; leaving = false; } }
       g.drawImage(scene.st.c, 0, 0);
       const wx = o.city === 'space' ? 'clear' : (o.weather || 'clear');
-      scene.layers.forEach((ly, i) => { off[i] = (off[i] + ly.speed * v * dt) % ly.L.w; const x = -Math.floor(off[i]); g.drawImage(ly.L.c, x, 0); if (x + ly.L.w < W) g.drawImage(ly.L.c, x + ly.L.w, 0); if (wx === 'fog' && (i === 1 || i === 2)) fogLayer(g, i === 1 ? 0.5 : 0.28); });
+      if (wx !== 'storm' && wx !== 'fog') drawSkyMovers(g, movers, v, dt); else if (movers.ufo) drawSkyMovers(g, movers, v, dt);
+      drawBoats(g, movers, -1, 0, v, dt);
+      scene.layers.forEach((ly, i) => { off[i] = (off[i] + ly.speed * v * dt) % ly.L.w; const x = -Math.floor(off[i]); g.drawImage(ly.L.c, x, 0); if (x + ly.L.w < W) g.drawImage(ly.L.c, x + ly.L.w, 0); if (wx === 'fog' && (i === 1 || i === 2)) fogLayer(g, i === 1 ? 0.5 : 0.28); if (i === 2) drawBoats(g, movers, 2, ly.speed, v, dt); });
       if (scene.haze) { g.globalAlpha = scene.haze; g.fillStyle = '#dfe6ea'; g.fillRect(0, 40, W, 80); g.globalAlpha = 1; }
       // overhead line poles and wires, closest layer
       poleOff = (poleOff + 70 * v * dt) % 96;
@@ -2995,6 +3050,7 @@ body.riding #nav{display:none}
   }
   // one still frame, for tests and previews
   function still(canvas, opts) {
+    W = opts && opts.wide ? (typeof opts.wide === 'number' ? Math.max(192, Math.min(340, Math.round(opts.wide))) : 236) : 192;
     canvas.width = W; canvas.height = H; const g = canvas.getContext('2d'); g.imageSmoothingEnabled = false;
     TOD = opts.city === 'space' ? 'day' : (opts.tod || timeOfDay()); const sc = build(opts.city, opts.seed || 7); const wx = opts.city === 'space' ? 'clear' : (opts.weather || 'clear');
     g.drawImage(sc.st.c, 0, 0); sc.layers.forEach((ly, i) => { g.drawImage(ly.L.c, -Math.floor((opts.at || 0) * ly.speed) % ly.L.w, 0); if (wx === 'fog' && (i === 1 || i === 2)) fogLayer(g, i === 1 ? 0.5 : 0.28); });
@@ -4272,10 +4328,18 @@ body.riding #nav{display:none}
       window.__nativeReply(JSON.stringify(replies));
     }
   }
+  // a journey from the big screen, scanned on this phone: ./?journey=<code>
+  function logJourney(notes) {
+    const code = qs.get('journey'); if (!code) return;
+    try { const j = JSON.parse(atob(code.replace(/-/g, '+').replace(/_/g, '/'))); const s = JSON.parse(JSON.stringify(state)); const r = C.applyOp(s, 'journeyLog', j, new Date()); write(s); notes.push('🖥️ ' + r.msg); }
+    catch (e) { notes.push('Big screen code: ' + e.message); }
+    history.replaceState(null, '', location.pathname);
+  }
   function start() {
     dailyBackup();
+    const notes = []; logJourney(notes);
     const tab = ['today', 'goals', 'rewards', 'stats', 'settings'].includes(qs.get('tab')) ? qs.get('tab') : 'today';
-    window.__INIT = { state, tab, version: 'web', notes: [], conflicts: [], debug: false, web: true };
+    window.__INIT = { state, tab, version: 'web', notes, conflicts: [], debug: false, web: true };
     $('setup').remove(); $('boot').style.display = 'none';
     window.__startPage(); pump();
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { try { const fresh = read(); if (fresh) state = fresh; } catch (e) { } } });

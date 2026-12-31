@@ -1,0 +1,9 @@
+<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Log your journey</title>
+<style>body{margin:0;font:17px -apple-system,Inter,Helvetica,sans-serif;background:#14201c;color:#fff;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}
+.box{max-width:420px;padding:28px}h1{font-size:26px}a.b{display:block;margin:14px 0;padding:16px;border-radius:16px;background:#6f9dff;color:#fff;font-weight:700;text-decoration:none}a.g{background:#2a3a34}p{color:#b8c8c0;line-height:1.45}</style></head>
+<body><div class="box"><h1>🚆 Log your journey</h1><p>Opens Achievement and logs the journey from the big screen. It can only be logged once.</p>
+<a class="b" id="ios" href="#">Log it in Achievement (iPhone)</a><a class="b g" id="web" href="#">Log it in the Android web app</a>
+<p id="bad" style="display:none">This link is missing its journey code. Scan the code on the big screen again.</p></div>
+<script>(function(){var c=location.hash.slice(1);if(!/^[A-Za-z0-9_-]{20,}$/.test(c)){document.getElementById('bad').style.display='block';document.getElementById('ios').style.display='none';document.getElementById('web').style.display='none';return;}
+var ios='scriptable:///run/Achievement?journey='+c,web='./?journey='+c;document.getElementById('ios').href=ios;document.getElementById('web').href=web;
+if(/iPhone|iPad|iPod/.test(navigator.userAgent))setTimeout(function(){location.href=ios;},300);})();</script></body></html>
