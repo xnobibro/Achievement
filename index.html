@@ -86,6 +86,7 @@ fieldset{border:1px solid var(--line);border-radius:14px;margin:10px 0;padding:4
 #ride .vpanel{display:block}#ride .vrow{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px;-webkit-overflow-scrolling:touch}#ride .vrow::-webkit-scrollbar{display:none}
 #ride .vchip{flex:none;padding:8px 12px;border-radius:999px;background:rgba(255,255,255,.08);color:#e8edf2;font-weight:600;font-size:14px;white-space:nowrap}#ride .vchip em{font-style:normal;opacity:.6;font-weight:500;margin-left:4px;font-size:12px}
 #ride .vchip.on{background:#6f9dff;color:#fff}#ride .vpanel .lbl{margin:10px 2px 6px;color:#aab6c4;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.mixrow{margin:14px 0}.mixrow span{display:flex;justify-content:space-between}.mixrow input[type=range]{width:100%}
 /* ---- train journeys ---- */
 .ja{font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans CJK JP",var(--font)}
 .zh{font-family:"PingFang SC","Noto Sans CJK SC",var(--font)}
@@ -222,6 +223,8 @@ body.riding #nav{display:none}
   function uid(prefix) { return (prefix ? prefix + '_' : '') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   function rateText(a) { const r = num(a.rate); if (r >= 0.1 || !(r > 0)) return fmt(r) + ' P per ' + singular(a.unit); const q = (a.quick && a.quick[0]) || 100; return fmt(r * q) + ' P per ' + fmt(q) + ' ' + a.unit; }
   function singular(u) { u = String(u || ''); return /(ss|sh|ch|x)es$/.test(u) ? u.slice(0, -2) : /[^s]s$/.test(u) ? u.slice(0, -1) : u; }
+  // Points are whole numbers: to the nearest point, halves away from zero, so an undo cancels exactly
+  function whole(x) { const v = num(x); return v < 0 ? -Math.round(-v) : Math.round(v); }
   function slug(s) { return String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'item'; }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function stripEmoji(s) { return String(s || '').replace(/^[^\p{L}\p{N}]+/u, '').trim(); }
@@ -532,6 +535,18 @@ body.riding #nav{display:none}
     if (!Array.isArray(s.passport)) s.passport = [];
     if (!isObj(s.topics)) s.topics = {};
     if (!Array.isArray(s.papers)) s.papers = [];
+    if (Array.isArray(s.ledger) && !s.meta.wholePoints) {
+      // one-off: whole points in the history, grouped by activity and day so the totals stay true
+      const reversed = new Set(s.ledger.filter((t) => t.type === 'reversal').map((t) => t.ref)), cum = {}, byId = {};
+      for (const t of s.ledger) {
+        byId[t.id] = t;
+        if (t.type === 'reversal') continue;
+        if (t.type === 'activity' && !reversed.has(t.id)) { const k = t.activityId + '|' + t.date, raw = num(t.points), c = cum[k] || 0; t.raw = raw; t.points = whole(c + raw) - whole(c); t.xp = Math.max(0, t.points); cum[k] = c + raw; }
+        else { if (t.type === 'activity') t.raw = num(t.points); t.points = whole(t.points); if (t.xp !== undefined) t.xp = whole(t.xp); }
+      }
+      for (const t of s.ledger) if (t.type === 'reversal' && byId[t.ref]) { t.points = -byId[t.ref].points; t.xp = -(byId[t.ref].xp || 0); } else if (t.type === 'reversal') { t.points = whole(t.points); t.xp = whole(t.xp); }
+      s.meta.wholePoints = true;
+    }
     if (Array.isArray(s.ledger) && Array.isArray(s.passport)) for (const t of s.ledger) {
       if (!t.trip || !t.trip.bigScreen || t.trip.full || !(num(t.trip.planned) > 0) || !isLive(s, t)) continue;
       const ride = Math.round(trainCredit(trainSegments(num(t.trip.planned), 25, 5), num(t.trip.planned)));
@@ -814,7 +829,7 @@ body.riding #nav{display:none}
   function addTxn(s, t, now) {
     now = now || new Date();
     const full = Object.assign({ id: uid('t'), ts: now.toISOString(), source: 'app', note: '', xp: 0 }, t);
-    full.points = r2(full.points); full.xp = r2(full.xp);
+    full.points = whole(full.points); full.xp = whole(full.xp); // whole points only
     if (!isDay(full.date)) full.date = dayKey(now);
     s.ledger.push(full);
     touch(s);
@@ -840,8 +855,8 @@ body.riding #nav{display:none}
     }
     let mult = 1;
     if (set.subjectMultipliers && subjectId) { const sub = subject(s, subjectId); if (sub && num(sub.multiplier, 1) > 0) mult = num(sub.multiplier, 1); }
-    const pts = r2(units * num(a.rate) * mult);
-    return { points: pts, eligible, capped: eligible < qty };
+    const raw = Math.round(units * num(a.rate) * mult * 10000) / 10000;
+    return { points: whole(raw), raw, eligible, capped: eligible < qty };
   }
 
   function logActivity(s, o, now) {
@@ -862,10 +877,13 @@ body.riding #nav{display:none}
     if (o.subjectId && o.subjectId !== 'general' && !subject(s, o.subjectId)) fail('Unknown subject.');
     if (o.key && activeKey(s, o.key)) return { duplicate: true, txn: activeKey(s, o.key) };
     const hist = !!o.historical;
-    const pf = hist ? { points: 0, capped: false } : pointsFor(s, a, date, qty, o.subjectId);
+    const pf = hist ? { points: 0, raw: 0, capped: false } : pointsFor(s, a, date, qty, o.subjectId);
+    // whole points that still add up: this entry gets the change in the day's rounded total for this activity
+    const dayRaw = s.ledger.reduce((acc, x) => acc + (x.type === 'activity' && x.activityId === a.id && x.date === date && isLive(s, x) ? num(x.raw !== undefined ? x.raw : x.points) : 0), 0);
+    const award = hist ? 0 : whole(dayRaw + pf.raw) - whole(dayRaw);
     const t = addTxn(s, {
-      type: 'activity', activityId: a.id, qty: r2(qty), unit: a.unit, subjectId: o.subjectId || '', date,
-      points: pf.points, xp: Math.max(0, pf.points), area: a.area, source: o.source || 'app', note: String(o.note || '').slice(0, 500),
+      type: 'activity', activityId: a.id, qty: r2(qty), unit: a.unit, subjectId: o.subjectId || '', date, raw: hist ? undefined : pf.raw,
+      points: award, xp: Math.max(0, award), area: a.area, source: o.source || 'app', note: String(o.note || '').slice(0, 500),
       key: o.key || undefined, cards: o.cards !== undefined ? num(o.cards) : undefined, historical: hist || undefined, ref: o.ref || undefined
     }, now);
     return { txn: t, capped: pf.capped };
@@ -1667,7 +1685,7 @@ body.riding #nav{display:none}
       return { msg: 'Entry updated · ' + fmt(r.txn.points) + ' P' };
     },
     adjust(s, a, now) {
-      const p = r2(a.points); if (!p) fail('Enter a non-zero number of points.');
+      const p = whole(a.points); if (!p) fail('Enter a whole number of points (not 0).');
       const note = String(a.note || '').trim(); if (!note) fail('Add a short explanation for the adjustment.');
       const date = a.date || dayKey(now); if (!isDay(date) || date > dayKey(now)) fail('Choose a valid date.');
       addTxn(s, { type: 'adjustment', date, points: p, xp: a.xp ? p : 0, area: a.area || undefined, note, source: 'manual' }, now);
@@ -3239,11 +3257,13 @@ body.riding #nav{display:none}
   // ---------- sound: all generated in code, no audio files
   const Sound = (function () {
     let ac = null, master = null, rumbleGain = null, noiseBuf = null, nextClack = 0, timer = 0, vol = 0.5, on = false, speedFn = () => 0;
-    const samples = {}, pendingB64 = {}; let loopSrc = null, loopGain = null, duckUntil = 0, rainGain = null, rainLevel = 0, tunnelK = 0;
+    const samples = {}, pendingB64 = {}; let loopSrc = null, loopGain = null, duckUntil = 0, rainGain = null, rainLevel = 0, tunnelK = 0, rainSrc = null, rainKind = '', nextDrop = 0;
+    // four channels, each with its own volume (0 = off) under the main volume
+    let trainBus = null, weatherBus = null, chimeBus = null; const mix = { train: 1, weather: 1, voice: 1, chimes: 1 };
     function decode(name, b64) {
       try {
         const bin = atob(b64), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
-        const done = (ab) => { samples[name] = ab; if (name === 'loop') startLoop(); };
+        const done = (ab) => { samples[name] = ab; if (name === 'loop') startLoop(); if (name === 'rain' && rainLevel) setRain(rainLevel); };
         const r = ac.decodeAudioData(buf.buffer, done, () => { });
         if (r && r.then) r.then(done).catch(() => { });
       } catch (e) { }
@@ -3251,7 +3271,7 @@ body.riding #nav{display:none}
     function startLoop() {
       if (!ac || !samples.loop || loopSrc) return;
       loopSrc = ac.createBufferSource(); loopSrc.buffer = samples.loop; loopSrc.loop = true;
-      loopGain = ac.createGain(); loopGain.gain.value = 0; loopSrc.connect(loopGain); loopGain.connect(master); loopSrc.start();
+      loopGain = ac.createGain(); loopGain.gain.value = 0; loopSrc.connect(loopGain); loopGain.connect(trainBus); loopSrc.start();
     }
     // iOS can leave the audio 'interrupted' (a call, Siri, another app's sound, locking the phone).
     // resume() fixes that after a tap; if it stays stuck, start a fresh audio engine and keep the recordings.
@@ -3264,7 +3284,7 @@ body.riding #nav{display:none}
     }
     function rebuild() {
       try { ac.close(); } catch (e) { }
-      ac = null; loopSrc = null; loopGain = null; rainGain = null; nextClack = 0;
+      ac = null; loopSrc = null; loopGain = null; rainGain = null; rainSrc = null; rainKind = ''; trainBus = weatherBus = chimeBus = null; nextClack = 0;
       if (!ensure()) return;
       if (samples.loop) startLoop();
       if (rainLevel) setRain(rainLevel);
@@ -3275,21 +3295,22 @@ body.riding #nav{display:none}
       const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { }
       ac = new AC(); ac.onstatechange = () => { try { window.dispatchEvent(new Event('trainsound')); } catch (e) { } }; master = ac.createGain(); master.gain.value = 0; master.connect(ac.destination);
+      const bus = (k) => { const g = ac.createGain(); g.gain.value = mix[k]; g.connect(master); return g; }; trainBus = bus('train'); weatherBus = bus('weather'); chimeBus = bus('chimes');
       const len = ac.sampleRate * 4, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0); let last = 0;
       for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
       const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
       const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 170;
       rumbleGain = ac.createGain(); rumbleGain.gain.value = 0;
-      src.connect(lp); lp.connect(rumbleGain); rumbleGain.connect(master); src.start();
+      src.connect(lp); lp.connect(rumbleGain); rumbleGain.connect(trainBus); src.start();
       const nl = Math.floor(ac.sampleRate * 0.08); noiseBuf = ac.createBuffer(1, nl, ac.sampleRate); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nl; i++) nd[i] = Math.random() * 2 - 1;
       for (const k of Object.keys(pendingB64)) { decode(k, pendingB64[k]); delete pendingB64[k]; }
       return true;
     }
     function clack(t, k) {
       const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.45 * k, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16); o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.2);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.45 * k, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16); o.connect(g); g.connect(trainBus); o.start(t); o.stop(t + 0.2);
       const n = ac.createBufferSource(); n.buffer = noiseBuf; const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1700; bp.Q.value = 1.3;
-      const ng = ac.createGain(); ng.gain.setValueAtTime(0.22 * k, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.06); n.connect(bp); bp.connect(ng); ng.connect(master); n.start(t); n.stop(t + 0.08);
+      const ng = ac.createGain(); ng.gain.setValueAtTime(0.22 * k, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.06); n.connect(bp); bp.connect(ng); ng.connect(trainBus); n.start(t); n.stop(t + 0.08);
     }
     function loop() {
       if (!ac) return;
@@ -3299,6 +3320,7 @@ body.riding #nav{display:none}
       // in a tunnel the low rumble swells too, as the sound bounces back off the walls
       rumbleGain.gain.setTargetAtTime((recorded ? 0 : 0.04 + 0.5 * v) + 0.45 * tunnelK * v, now, 0.3);
       master.gain.setTargetAtTime(on ? vol * 0.6 : 0, now, 0.15);
+      if (on && rainLevel > 0 && rainKind === 'synth') { if (nextDrop < now) nextDrop = now + 0.05; while (nextDrop < now + 0.3) { drop(nextDrop, Math.random() < 0.12); nextDrop += (0.03 + Math.random() * 0.11) / Math.max(0.4, rainLevel); } }
       if (on && v > 0.08 && !recorded) {
         if (nextClack < now) nextClack = now + 0.05;
         const gap = 6 / (0.3 + v); // a pair of clacks every ~4.6 s at full speed
@@ -3306,42 +3328,58 @@ body.riding #nav{display:none}
       }
     }
     function bell(f, t, dur, level) {
-      [[1, 1], [2.01, 0.35], [3.02, 0.12]].forEach(([m, a]) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = f * m; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(level * a, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05); });
+      [[1, 1], [2.01, 0.35], [3.02, 0.12]].forEach(([m, a]) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = f * m; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(level * a, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(g); g.connect(chimeBus); o.start(t); o.stop(t + dur + 0.05); });
     }
 
     // doors closing: a short warning chime, the air hiss of the doors, then the thud as they shut (our own design)
     function doors(style) {
       const t0 = ac.currentTime + 0.05;
-      const tone = (f, t, d, lvl, type) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = type || 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(lvl, t + 0.012); g.gain.setValueAtTime(lvl, t + d * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(master); o.start(t); o.stop(t + d + 0.05); };
+      const tone = (f, t, d, lvl, type) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = type || 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(lvl, t + 0.012); g.gain.setValueAtTime(lvl, t + d * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(chimeBus); o.start(t); o.stop(t + d + 0.05); };
       let t = t0;
       if (style === 'zh') { for (let i = 0; i < 6; i++) { tone(1209, t, 0.16, 0.12); tone(852, t, 0.16, 0.12); t += 0.3; } }
       else { for (let i = 0; i < 3; i++) { tone(1318.5, t, 0.32, 0.18); tone(987.8, t + 0.34, 0.42, 0.16); t += 0.95; } }
       // hiss
       const len = Math.floor(ac.sampleRate * 0.9), hb = ac.createBuffer(1, len, ac.sampleRate), hd = hb.getChannelData(0); for (let i = 0; i < len; i++) hd[i] = Math.random() * 2 - 1;
       const hs = ac.createBufferSource(); hs.buffer = hb; const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.8; bp.frequency.setValueAtTime(4200, t); bp.frequency.exponentialRampToValueAtTime(1500, t + 0.8);
-      const hg = ac.createGain(); hg.gain.setValueAtTime(0.0001, t); hg.gain.exponentialRampToValueAtTime(0.22, t + 0.08); hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.85); hs.connect(bp); bp.connect(hg); hg.connect(master); hs.start(t); hs.stop(t + 0.9);
+      const hg = ac.createGain(); hg.gain.setValueAtTime(0.0001, t); hg.gain.exponentialRampToValueAtTime(0.22, t + 0.08); hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.85); hs.connect(bp); bp.connect(hg); hg.connect(chimeBus); hs.start(t); hs.stop(t + 0.9);
       // thud
       const th = t + 0.78, o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(110, th); o.frequency.exponentialRampToValueAtTime(48, th + 0.18);
-      g.gain.setValueAtTime(0.0001, th); g.gain.exponentialRampToValueAtTime(0.5, th + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, th + 0.25); o.connect(g); g.connect(master); o.start(th); o.stop(th + 0.3);
+      g.gain.setValueAtTime(0.0001, th); g.gain.exponentialRampToValueAtTime(0.5, th + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, th + 0.25); o.connect(g); g.connect(chimeBus); o.start(th); o.stop(th + 0.3);
       return th + 0.3 - ac.currentTime;
     }
-    // rain on the window: filtered noise, louder for a storm; thunder: a low rumble that swells and fades
+    // Rain on the window. With the recording (train-rain.mp3): that, looped. Without it: a soft, low rainfall
+    // bed (no hiss) plus separate droplets tapping the glass at random, scheduled in loop().
     function setRain(level) {
       rainLevel = level || 0; if (!ac) return;
-      if (!rainGain) {
-        const len = ac.sampleRate * 2, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-        const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
-        const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900; const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200;
-        rainGain = ac.createGain(); rainGain.gain.value = 0; src.connect(hp); hp.connect(lp); lp.connect(rainGain); rainGain.connect(master); src.start();
+      const want = samples.rain ? 'sample' : 'synth';
+      if (rainKind !== want) {
+        if (rainSrc) { try { rainSrc.stop(); } catch (e) { } rainSrc = null; }
+        if (!rainGain) { rainGain = ac.createGain(); rainGain.gain.value = 0; rainGain.connect(weatherBus); }
+        if (want === 'sample') { rainSrc = ac.createBufferSource(); rainSrc.buffer = samples.rain; rainSrc.loop = true; rainSrc.connect(rainGain); rainSrc.start(); }
+        else {
+          const len = ac.sampleRate * 3, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0); let b0 = 0, b1 = 0, b2 = 0;
+          for (let k = 0; k < len; k++) { const w = Math.random() * 2 - 1; b0 = 0.997 * b0 + w * 0.029; b1 = 0.985 * b1 + w * 0.032; b2 = 0.95 * b2 + w * 0.048; d[k] = (b0 + b1 + b2 + w * 0.018) * 0.9; }
+          rainSrc = ac.createBufferSource(); rainSrc.buffer = buf; rainSrc.loop = true;
+          const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 220; const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400; lp.Q.value = 0.4;
+          rainSrc.connect(hp); hp.connect(lp); lp.connect(rainGain); rainSrc.start();
+        }
+        rainKind = want;
       }
-      rainGain.gain.setTargetAtTime(rainLevel * 0.09, ac.currentTime, 0.8);
+      rainGain.gain.setTargetAtTime(rainLevel * (want === 'sample' ? 0.75 : 0.32), ac.currentTime, 0.9);
+    }
+    function drop(t, big) {
+      // a droplet: a tiny tap (short filtered click), sometimes with a soft little 'plip'
+      const n = ac.createBufferSource(); n.buffer = noiseBuf; const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1800 + Math.random() * 3200; bp.Q.value = 2.5;
+      const g = ac.createGain(), lvl = (big ? 0.16 : 0.05 + Math.random() * 0.06) * rainLevel; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(lvl, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + (big ? 0.05 : 0.018));
+      const pan = ac.createStereoPanner ? ac.createStereoPanner() : null; n.connect(bp); bp.connect(g); if (pan) { pan.pan.value = Math.random() * 1.6 - 0.8; g.connect(pan); pan.connect(weatherBus); } else g.connect(weatherBus); n.start(t); n.stop(t + 0.06);
+      if (big) { const o = ac.createOscillator(), og = ac.createGain(), f = 1400 + Math.random() * 1600; o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.7, t + 0.05); og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.035 * rainLevel, t + 0.003); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.07); o.connect(og); og.connect(weatherBus); o.start(t); o.stop(t + 0.08); }
     }
     function thunder() {
       if (!ac || !on) return; const t = ac.currentTime + 0.05, len = Math.floor(ac.sampleRate * 3.5), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0); let last = 0;
       for (let i = 0; i < len; i++) { last = (last + 0.04 * (Math.random() * 2 - 1)) / 1.04; d[i] = last * 6; }
       const src = ac.createBufferSource(); src.buffer = buf; const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 140; const g = ac.createGain();
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.9, t + 0.35); g.gain.exponentialRampToValueAtTime(0.001, t + 3.4);
-      src.connect(lp); lp.connect(g); g.connect(master); src.start(t);
+      src.connect(lp); lp.connect(g); g.connect(weatherBus); src.start(t);
     }
     // our own short melodies (not real railway jingles)
     const TUNES = { stop: [784, 659.25, 587.33, 659.25, 784], arrive: [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5], depart: [659.25, 523.25] };
@@ -3351,10 +3389,12 @@ body.riding #nav{display:none}
       state() { return ac ? ac.state : 'none'; },
       load(name, b64) { if (!b64) return; if (ac) decode(name, b64); else pendingB64[name] = b64; },
       has(name) { return !!samples[name]; },
-      play(name) { if (!ac || !on || !samples[name]) return false; const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = samples[name]; g.gain.value = 1.3; src.connect(g); g.connect(master); src.start(); if (name === 'arrive') duckUntil = ac.currentTime + samples[name].duration - 1; return true; },
+      play(name) { if (!ac || !on || !samples[name]) return false; const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = samples[name]; g.gain.value = 1.3; src.connect(g); g.connect(chimeBus); src.start(); if (name === 'arrive') duckUntil = ac.currentTime + samples[name].duration - 1; return true; },
       setOn(x) { on = !!x; if (on && ac) wake(); },
       setVolume(x) { vol = Math.max(0, Math.min(1, Number(x) || 0)); },
       rain(level) { setRain(level); },
+      setMix(m) { for (const k of Object.keys(mix)) if (m && typeof m[k] === 'number') mix[k] = Math.max(0, Math.min(1, m[k])); if (ac && trainBus) { trainBus.gain.setTargetAtTime(mix.train, ac.currentTime, 0.1); weatherBus.gain.setTargetAtTime(mix.weather, ac.currentTime, 0.1); chimeBus.gain.setTargetAtTime(mix.chimes, ac.currentTime, 0.1); } },
+      mix() { return Object.assign({}, mix); },
       tunnel(k) { tunnelK = Math.max(0, Math.min(1, Number(k) || 0)); },
       thunder() { thunder(); },
       doors(style) { if (!ac || !on) return 0; return doors(style); },
@@ -3362,7 +3402,8 @@ body.riding #nav{display:none}
       say(text, lang) {
         if (!on || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return false;
         try {
-          const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = 0.9; u.volume = Math.min(1, 0.3 + vol);
+          if (mix.voice <= 0) return false;
+          const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = 0.9; u.volume = Math.min(1, (0.3 + vol) * mix.voice);
           const vs = window.speechSynthesis.getVoices() || [], m = vs.find((x) => x.lang && x.lang.toLowerCase().replace('_', '-').startsWith(lang.toLowerCase().slice(0, 2)));
           if (m) u.voice = m;
           window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); return true;
@@ -3947,16 +3988,16 @@ body.riding #nav{display:none}
     clearInterval(rideTimer); tick(); rideTimer = setInterval(tick, 1000);
   }
   // ---------- sound on the ride
-  const sndCfg = () => Object.assign({ on: true, volume: 0.5, voice: true }, (S.settings.train || {}).sound || {});
+  const sndCfg = () => { const c = Object.assign({ on: true, volume: 0.5, voice: true }, (S.settings.train || {}).sound || {}); c.mix = Object.assign({ train: 1, weather: 1, voice: 1, chimes: 1 }, c.mix || {}); if (c.voice === false) c.mix.voice = 0; return c; };
   let samplesAsked = false;
   function loadSamples() {
     if (samplesAsked || !window.TrainSound) return; samplesAsked = true;
-    ['loop'].forEach(async (name) => { const r = await send('soundData', { name }); if (r && r.data) window.TrainSound.load(name, r.data); });
+    ['loop', 'rain'].forEach(async (name) => { const r = await send('soundData', { name }); if (r && r.data) window.TrainSound.load(name, r.data); });
   }
   function startSound() {
     const snd = window.TrainSound; if (!snd || !snd.supported) return;
     loadSamples();
-    const c = sndCfg(); snd.setVolume(c.volume); snd.setOn(c.on);
+    const c = sndCfg(); snd.setVolume(c.volume); snd.setMix(c.mix); snd.setOn(c.on);
     if (c.on) snd.start(() => (rideScene ? rideScene.speed() : 0));
     setTimeout(soundBar, 300);
   }
@@ -3968,13 +4009,23 @@ body.riding #nav{display:none}
     el.innerHTML = '<button type="button" id="rsnd" class="' + (c.on ? 'on' : '') + '">' + (c.on ? (blocked ? '🔈 Tap for sound' : '🔊 Sound on') : '🔇 Sound off') + '</button>' +
       '<input id="rvol" type="range" min="0" max="1" step="0.05" value="' + c.volume + '" aria-label="Volume"' + (c.on ? '' : ' disabled') + '>' +
       '<button type="button" id="rvoice" class="' + (c.voice ? 'on' : '') + '" title="Station announcements">🗣 ' + (c.voice ? 'On' : 'Off') + '</button>' +
-      '<button type="button" id="rtest">🔔 Test</button>';
+      '<button type="button" id="rmix" title="Volume of each sound">🎚 Mix</button><button type="button" id="rtest">🔔 Test</button>';
     const save = (patch) => { S.settings.train = Object.assign({}, S.settings.train, { sound: Object.assign(sndCfg(), patch) }); send('saveSettings', { settings: { train: { sound: sndCfg() } } }); };
     $('rsnd').onclick = (e) => { e.stopPropagation(); const now = sndCfg(); const turnOn = !now.on || snd.state() !== 'running'; save({ on: turnOn }); snd.setOn(turnOn); if (turnOn) snd.start(() => (rideScene ? rideScene.speed() : 0)); else snd.stop(); setTimeout(soundBar, 250); };
     $('rvol').oninput = (e) => { snd.setVolume(e.target.value); };
     $('rvol').onchange = (e) => { save({ volume: Number(e.target.value) }); };
-    $('rvoice').onclick = (e) => { e.stopPropagation(); save({ voice: !sndCfg().voice }); soundBar(); };
+    $('rvoice').onclick = (e) => { e.stopPropagation(); const v = !sndCfg().voice, mix = Object.assign({}, sndCfg().mix, { voice: v ? Math.max(sndCfg().mix.voice || 0, 1) : 0 }); save({ voice: v, mix }); snd.setMix(mix); soundBar(); };
     $('rtest').onclick = (e) => { e.stopPropagation(); testSoundsSheet(); };
+    $('rmix').onclick = (e) => { e.stopPropagation(); mixSheet(); };
+  }
+  // A volume for each kind of sound; all the way left turns it off. Changes play straight away.
+  function mixSheet() {
+    const snd = window.TrainSound, c = sndCfg(), m = Object.assign({}, c.mix);
+    const row = (k, label, hint) => '<label class="f mixrow"><span>' + label + ' <b id="mv_' + k + '">' + (m[k] > 0 ? Math.round(m[k] * 100) + '%' : 'Off') + '</b></span><input type="range" name="' + k + '" min="0" max="1" step="0.05" value="' + m[k] + '"><small class="muted">' + hint + '</small></label>';
+    openSheet('Sound mix', '<p class="hint">Main volume is the slider on the ride screen. These set each kind of sound under it.</p>' +
+      row('train', '🚄 Train', 'The carriage, rumble and wheels') + row('weather', '🌧 Weather', 'Rain on the window and thunder') + row('voice', '🗣 Announcements', 'Next stop, station names, arrival') + row('chimes', '🔔 Chimes and doors', 'Station chimes and the doors closing'),
+    (f) => { const mix = {}; for (const k of ['train', 'weather', 'voice', 'chimes']) mix[k] = Number(f[k]); S.settings.train = Object.assign({}, S.settings.train, { sound: Object.assign(sndCfg(), { mix, voice: mix.voice > 0 }) }); send('saveSettings', { settings: { train: { sound: sndCfg() } } }); if (snd) snd.setMix(mix); soundBar(); return true; }, { label: 'Save' });
+    $('sf').querySelectorAll('input[type=range]').forEach((r) => r.oninput = () => { const v = Number(r.value); $('mv_' + r.name).textContent = v > 0 ? Math.round(v * 100) + '%' : 'Off'; m[r.name] = v; if (snd) snd.setMix(m); });
   }
   // Plays each sound on its own, so you can tell which ones work on this phone.
   function testSoundsSheet() {
@@ -3982,9 +4033,9 @@ body.riding #nav{display:none}
     const voices = () => { try { return (window.speechSynthesis && window.speechSynthesis.getVoices()) || []; } catch (e) { return []; } };
     const count = (code) => voices().filter((v) => (v.lang || '').toLowerCase().replace('_', '-').startsWith(code)).length;
     const ST = { running: 'on', suspended: 'waiting for a tap', interrupted: 'paused by iOS (tap any button to restart it)', closed: 'off', none: 'not started' };
-    const info = () => 'Sound: ' + (ST[snd ? snd.state() : 'none'] || (snd ? snd.state() : 'none')) + ' · Recordings: ' + (snd && snd.has('loop') ? 'train ✓' : 'train missing') + ' · In-app voice: ' + (window.speechSynthesis ? 'available (' + count('ja') + ' Japanese, ' + count('zh') + ' Chinese voices)' : 'not available');
+    const info = () => 'Sound: ' + (ST[snd ? snd.state() : 'none'] || (snd ? snd.state() : 'none')) + ' · Recordings: ' + (snd && snd.has('loop') ? 'train ✓' : 'train missing') + ', ' + (snd && snd.has('rain') ? 'rain ✓' : 'rain missing') + ' · In-app voice: ' + (window.speechSynthesis ? 'available (' + count('ja') + ' Japanese, ' + count('zh') + ' Chinese voices)' : 'not available');
     const rows = [
-      ['recLoop', '🚄 Recorded Shinkansen sound (8 seconds)'],
+      ['recLoop', '🚄 Recorded Shinkansen sound (8 seconds)'], ['rainTest', '🌧 Rain on the window (8 seconds)'],
       ['chimeStop', '🔔 Station stop chime'], ['chimeArrive', '🔔 Arrival chime'], ['doorJa', '🚪 Doors closing'], ['train', '🚆 Generated train sound (6 seconds)'],
       ['webJa', '🗣 Japanese: 次は、東京です。'], ['webZh', '🗣 Chinese: 下一站，上海。'], ['webEn', '🗣 English: The next stop is London.']
     ];
@@ -3998,6 +4049,7 @@ body.riding #nav{display:none}
         if (!snd || !snd.supported) return res('Sound is not supported in this view.');
         const c = sndCfg(); snd.setVolume(Math.max(0.5, c.volume)); snd.start(k === 'train' ? () => 1 : () => (rideScene ? rideScene.speed() : 0)); snd.setOn(true);
         setTimeout(() => {
+          if (k === 'rainTest') { snd.start(() => (rideScene ? rideScene.speed() : 0)); snd.rain(1); setTimeout(() => snd.rain(S.timer && S.timer.trip ? (S.timer.trip.weather === 'storm' ? 1.7 : S.timer.trip.weather === 'rain' ? 1 : 0) : 0), 8000); return res(snd.has('rain') ? 'Playing the rain recording.' : 'No train-rain.mp3 found next to data.json, so this is the built-in rain.'); }
           if (k === 'recLoop') { if (!snd.has('loop')) return res('No train-loop.mp3 found next to data.json.'); snd.start(() => 1); setTimeout(() => { snd.start(() => (rideScene ? rideScene.speed() : 0)); snd.setOn(sndCfg().on); }, 8000); return res('Playing the recorded train sound.'); }
           if (k === 'recArrive') { return res(snd.play('arrive') ? 'Playing the arrival recording.' : 'No train-arrive.mp3 found next to data.json.'); }
           if (k === 'chimeStop') snd.chime('stop'); else if (k === 'chimeArrive') snd.chime('arrive'); else if (k === 'doorJa') snd.doors('ja'); else if (k === 'doorZh') snd.doors('zh');
@@ -4076,7 +4128,7 @@ body.riding #nav{display:none}
       if (viewScene) viewScene.destroy();
       viewScene = window.TrainScene ? window.TrainScene.mount($('vcv'), { city: VIEW.city, lang: city.lang || 'en', weather: VIEW.weather, tod: VIEW.tod === 'live' ? undefined : VIEW.tod, moving: VIEW.motion === 'moving', stop: VIEW.motion === 'station' ? st : null }) : null;
       const snd = window.TrainSound;
-      if (snd && snd.supported) { if (VIEW.sound) { const c = sndCfg(); snd.setVolume(c.volume); snd.setOn(true); snd.start(() => (viewScene ? viewScene.speed() : 0)); snd.rain(VIEW.weather === 'storm' ? 1.7 : VIEW.weather === 'rain' ? 1 : 0); if (!snd.has('loop')) loadSamples(); } else snd.stop(); }
+      if (snd && snd.supported) { if (VIEW.sound) { const c = sndCfg(); snd.setVolume(c.volume); snd.setMix(c.mix); snd.setOn(true); snd.start(() => (viewScene ? viewScene.speed() : 0)); snd.rain(VIEW.weather === 'storm' ? 1.7 : VIEW.weather === 'rain' ? 1 : 0); if (!snd.has('loop')) loadSamples(); } else snd.stop(); }
       root.querySelectorAll('.vchip').forEach((b) => b.onclick = () => { const g = b.dataset.g; VIEW[g] = g === 'sound' ? !VIEW.sound : b.dataset.v; draw(); });
       $('vclose').onclick = closeViewer;
       const sel = root.querySelector('.vchip.on[data-g=city]'); if (sel) sel.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -4537,7 +4589,7 @@ body.riding #nav{display:none}
   async function perform(op, args) {
     args = args || {};
     const now = new Date(), stamp = C.dayKey(now);
-    if (op === 'soundData') return { data: args.name === 'loop' ? await b64('sounds/train-loop.mp3').catch(() => null) : null };
+    if (op === 'soundData') { const f = { loop: 'sounds/train-loop.mp3', rain: 'sounds/train-rain.mp3' }[args.name]; return { data: f ? await b64(f).catch(() => null) : null }; }
     if (op === 'backup') return { msg: 'Backup saved: ' + backup('Manual') };
     if (op === 'listBackups') return { data: backups().map((b) => ({ name: b.name, date: b.date })) };
     if (op === 'restore') { const b = backups().find((x) => x.name === args.name); if (!b) throw new Error('That backup is not there any more.'); backup('Before restore'); write(C.migrate(JSON.parse(b.data), now).state); return { msg: 'Restored ' + b.name + '. Your previous data was backed up first.' }; }
