@@ -392,6 +392,11 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
     if (!Array.isArray(s.passport)) s.passport = [];
     if (!isObj(s.topics)) s.topics = {};
     if (!Array.isArray(s.papers)) s.papers = [];
+    if (Array.isArray(s.ledger) && Array.isArray(s.passport)) for (const t of s.ledger) {
+      if (!t.trip || !t.trip.bigScreen || t.trip.full || !(num(t.trip.planned) > 0) || !isLive(s, t)) continue;
+      const ride = Math.round(trainCredit(trainSegments(num(t.trip.planned), 25, 5), num(t.trip.planned)));
+      if (num(t.qty) >= ride - 1 && num(t.qty) < num(t.trip.planned) && !s.passport.some((p) => p.txn === t.id)) { t.trip.full = true; const d = t.trip.dest || {}; s.passport.push({ key: d.key, name: d.name, local: d.local, reading: d.reading, date: t.date, subjectId: t.subjectId || '', minutes: num(t.qty), txn: t.id }); }
+    }
     if (Array.isArray(s.activities) && !s.activities.some((a) => a.id === 'focus')) { const f = defaultActivities().find((a) => a.id === 'focus'); if (f) s.activities.push(f); }
     if (s.remote && (!isObj(s.remote) || !(num(s.remote.start) > 0) || now.getTime() > num(s.remote.start) + (num(s.remote.planned) + 60) * 60000)) s.remote = null;
     if (s.remote === undefined) s.remote = null;
@@ -1618,7 +1623,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       const checks = (Array.isArray(a.checklist) ? a.checklist : []).slice(0, 3).map((c) => ({ text: String((c && c.text) || c || '').slice(0, 120), done: !!(c && c.done) })).filter((c) => c.text);
       const r = logActivity(s, { activityId: act0.id, qty: mins, subjectId: sub ? sub.id : '', date: day, source: 'train', key: 'big:' + id, note: checks.map((c) => c.text).join(' · ').slice(0, 500), allowArchived: true }, now);
       if (r.duplicate) return { msg: 'This journey was already logged.', duplicate: true };
-      const full = !!a.full && mins >= planned;
+      const rideMins = Math.round(trainCredit(trainSegments(planned, 25, 5), planned)), full = !!a.full && mins >= rideMins - 1;
       r.txn.trip = { dest: { key: dest.key, name: dest.name, local: dest.local, reading: dest.reading, lang: dest.lang }, no: 'BIG', planned, full, checklist: checks, bigScreen: true, weather: WEATHERS.includes(a.weather) ? a.weather : 'clear' };
       if (a.topic) r.txn.trip.topic = { idx: -1, name: String(a.topic).slice(0, 80) };
       if (full) s.passport.push({ key: dest.key, name: dest.name, local: dest.local, reading: dest.reading, date: day, subjectId: sub ? sub.id : '', minutes: mins, txn: r.txn.id });
