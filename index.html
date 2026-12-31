@@ -83,6 +83,9 @@ fieldset{border:1px solid var(--line);border-radius:14px;margin:10px 0;padding:4
 #ride .rsubt .s-main{font-size:20px;font-weight:700;line-height:1.75}#ride .rsubt .s-main.zh{line-height:1.35}
 #ride .rsubt ruby{ruby-position:over}#ride .rsubt rt{font-size:.5em;font-weight:600;color:#cfe4ff;letter-spacing:.02em}
 #ride .rsubt .s-py{font-size:15px;font-weight:600;color:#cfe4ff;margin-top:1px}#ride .rsubt .s-en{font-size:13px;color:rgba(255,255,255,.82);margin-top:3px}
+#ride .vpanel{display:block}#ride .vrow{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px;-webkit-overflow-scrolling:touch}#ride .vrow::-webkit-scrollbar{display:none}
+#ride .vchip{flex:none;padding:8px 12px;border-radius:999px;background:rgba(255,255,255,.08);color:#e8edf2;font-weight:600;font-size:14px;white-space:nowrap}#ride .vchip em{font-style:normal;opacity:.6;font-weight:500;margin-left:4px;font-size:12px}
+#ride .vchip.on{background:#6f9dff;color:#fff}#ride .vpanel .lbl{margin:10px 2px 6px;color:#aab6c4;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
 /* ---- train journeys ---- */
 .ja{font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans CJK JP",var(--font)}
 .zh{font-family:"PingFang SC","Noto Sans CJK SC",var(--font)}
@@ -3575,6 +3578,7 @@ body.riding #nav{display:none}
     more: () => { histLimit += 60; render(); },
     review: (d) => { reviewWeek = d.w; render(); },
     remoteClear: () => call('remoteClear'),
+    sceneViewer: () => openViewer(),
     openReview: (d) => { reviewWeek = d.w; tab = 'stats'; render(); setTimeout(() => { const el = document.querySelector('.review'); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 60); },
     gradeDay: (d) => gradeDaySheet(d.d),
     subjPeriod: (d) => { subjPeriod = d.p; render(); },
@@ -4038,6 +4042,33 @@ body.riding #nav{display:none}
     else if (p.kind === 'arriving') say();
     else if (p.kind === 'arrived') { snd.chime('arrive'); setTimeout(say, delay); }
   }
+  // ---------- scene viewer: any place, time of day, weather and motion; no timer, announcements or logging
+  let viewScene = null;
+  const VIEW = { city: 'tokyo', tod: 'live', weather: 'clear', motion: 'moving', sound: false };
+  function openViewer() {
+    if (S.timer && S.timer.mode === 'train' && $('ride').classList.contains('on')) return;
+    const root = $('ride'), chip = (group, val, label) => '<button type="button" class="vchip' + (VIEW[group] === val ? ' on' : '') + '" data-g="' + group + '" data-v="' + esc(val) + '">' + label + '</button>';
+    const keys = CITY_KEYS.filter((k) => C.CITIES[k]);
+    const draw = () => {
+      root.innerHTML = '<div class="lcd"><div><div class="nx">Scene viewer</div><div class="nm"><span class="' + langCls((C.CITIES[VIEW.city] || {}).lang) + '">' + esc((C.CITIES[VIEW.city] || {}).local || '') + '</span><i>' + esc((C.CITIES[VIEW.city] || {}).name || '') + '</i></div></div><button class="ghost" id="vclose">Done</button></div>' +
+        '<div class="win"><canvas id="vcv"></canvas><div class="glare"></div><div class="wpane"><div class="blind"><i></i></div><div class="wbar"><b></b></div><div class="seal"></div><div class="refl"></div></div></div><div class="sill"><span class="cup"></span></div>' +
+        '<div class="panel vpanel"><div class="lbl">Place</div><div class="vrow">' + keys.map((k) => chip('city', k, esc(C.CITIES[k].local) + (C.CITIES[k].local !== C.CITIES[k].name ? ' <em>' + esc(C.CITIES[k].name) + '</em>' : ''))).join('') + '</div>' +
+        '<div class="lbl">Time of day</div><div class="vrow">' + [['live', 'Now'], ['day', '☀️ Day'], ['sunset', '🌇 Sunset'], ['night', '🌙 Night']].map(([v, l]) => chip('tod', v, l)).join('') + '</div>' +
+        '<div class="lbl">Weather</div><div class="vrow">' + [['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Storm'], ['fog', '🌫 Fog'], ['snow', '❄️ Snow']].map(([v, l]) => chip('weather', v, l)).join('') + '</div>' +
+        '<div class="lbl">Train</div><div class="vrow">' + [['moving', 'Moving'], ['stopped', 'Stopped'], ['station', 'At a station']].map(([v, l]) => chip('motion', v, l)).join('') + chip('sound', VIEW.sound ? 'on' : 'off', VIEW.sound ? '🔊 Sound on' : '🔇 Sound off') + '</div></div>';
+      root.classList.add('on'); document.body.classList.add('riding');
+      const city = C.CITIES[VIEW.city] || {}, st = (city.stops || [['Central', '', 'Central']])[0].slice(); st.label = 'STATION';
+      if (viewScene) viewScene.destroy();
+      viewScene = window.TrainScene ? window.TrainScene.mount($('vcv'), { city: VIEW.city, lang: city.lang || 'en', weather: VIEW.weather, tod: VIEW.tod === 'live' ? undefined : VIEW.tod, moving: VIEW.motion === 'moving', stop: VIEW.motion === 'station' ? st : null }) : null;
+      const snd = window.TrainSound;
+      if (snd && snd.supported) { if (VIEW.sound) { const c = sndCfg(); snd.setVolume(c.volume); snd.setOn(true); snd.start(() => (viewScene ? viewScene.speed() : 0)); snd.rain(VIEW.weather === 'storm' ? 1.7 : VIEW.weather === 'rain' ? 1 : 0); if (!snd.has('loop')) loadSamples(); } else snd.stop(); }
+      root.querySelectorAll('.vchip').forEach((b) => b.onclick = () => { const g = b.dataset.g; VIEW[g] = g === 'sound' ? !VIEW.sound : b.dataset.v; draw(); });
+      $('vclose').onclick = closeViewer;
+      const sel = root.querySelector('.vchip.on[data-g=city]'); if (sel) sel.scrollIntoView({ inline: 'center', block: 'nearest' });
+    };
+    draw();
+  }
+  function closeViewer() { if (viewScene) { viewScene.destroy(); viewScene = null; } if (window.TrainSound) window.TrainSound.stop(); const r = $('ride'); r.classList.remove('on'); r.innerHTML = ''; document.body.classList.remove('riding'); }
   function closeRide() { if (window.TrainSound) window.TrainSound.stop(); clearInterval(rideTimer); rideTimer = null; if (rideScene) { rideScene.destroy(); rideScene = null; } const r = $('ride'); if (r) { r.classList.remove('on'); r.innerHTML = ''; } document.body.classList.remove('riding'); }
   function arriveSheet() {
     const t = S.timer; if (!t || t.mode !== 'train') return;
@@ -4413,7 +4444,7 @@ body.riding #nav{display:none}
     h += '<div class="sec"><h2>Routines</h2>' + btn('+ Add', 'editRoutine', {}, 'chip') + '</div><section class="card list">' + (S.routines.map((r) => '<div class="item row"><div><b>' + esc(r.name) + '</b><br><small class="muted">' + r.items.map((i) => esc(((A(i.activityId) || {}).name || i.activityId) + ' ' + fmt(i.qty))).join(', ') + '</small></div><span class="btns">' + btn('Edit', 'editRoutine', { id: r.id }, 'sm ghost') + btn('Delete', 'deleteRoutine', { id: r.id }, 'sm ghost') + '</span></div>').join('') || '<p class="muted">Routines log several activities in one tap.</p>') + '</section>';
     const nd = Object.assign({}, { enabled: true, after: 5, second: 0, tvEnabled: true, tvAfter: 1, tvSecond: 0, carry: 10, count: 'streak' }, s.nudge || {});
     h += '<div class="sec"><h2>Rules</h2></div><section class="card list">' + row('Streak', s.streak.core.map((c) => { const a = A(c.a); return (a ? a.name : c.a) + ' ' + fmt(c.min); }).join(' · ') + (s.streak.reminder ? ' · reminder ' + s.streak.reminderTime : ''), 'settingsForm', { k: 'streak' }) + (WEB ? '' : row('App nudges', 'YouTube ' + (nd.enabled ? nd.after + ' min' + (nd.second ? ' and ' + nd.second : '') : 'off') + ' · TV ' + (nd.tvEnabled ? nd.tvAfter + ' min' + (nd.tvSecond ? ' and ' + nd.tvSecond : '') : 'off') + ' · ' + (nd.count === 'goals' ? 'all goals' : 'streak tasks'), 'settingsForm', { k: 'nudge' })) + row('Points and bonuses', 'Daily +' + fmt(s.dailyBonus) + ' · weekly +' + fmt(s.weeklyBonus) + ' · ' + s.weeklyMinDays + ' days', 'settingsForm', { k: 'points' }) + row('Day modes', 'Rest, minimum and exam targets', 'settingsForm', { k: 'modes' }) + row('Reward settings', fmt(s.rewards.poundsRate) + ' P per £1' + (s.rewards.monthlyBudget ? ' · budget ' + fmt(s.rewards.monthlyBudget) : ''), 'settingsForm', { k: 'rewards' }) + row('Optional features', 'Challenges, grades, areas, suggestions', 'settingsForm', { k: 'features' }) + row('Appearance', 'Font, full screen, safe mode, debug', 'settingsForm', { k: 'appearance' }) + row('Manual adjustment', 'Correct a balance with a reason', 'adjust') + '</section>';
-    if (hasTrain()) { const tt = (s.train && s.train.timetable) || []; h += '<div class="sec"><h2>Revision</h2></div><section class="card list">' + row('Revision timetable', tt.length + ' sessions a week · ' + C.fmtMins(DAYS.reduce((a, [d]) => a + C.plannedMinutesOn(S, C.addDays(C.weekStart(today()), (d + 6) % 7)), 0)) + ' of study' + (s.train.goalsFromTimetable !== false ? ' · sets your Study goals' : ''), 'timetable') + row('Big screen', 'Ride on a computer or second monitor, then scan to log it', 'bigScreen') + row('Journeys', 'Weather: ' + ({ clear: 'clear', rain: 'rain', storm: 'thunderstorm', fog: 'fog', snow: 'snow', random: 'random' }[s.train.weather || 'clear']) + ' · local-language announcements ' + (['ja', 'zh', 'fr', 'es'].filter((x) => ((s.train.langs || {})[x]) !== false).map((x) => ({ ja: 'JA', zh: 'ZH', fr: 'FR', es: 'ES' })[x]).join(' ') || 'off'), 'settingsForm', { k: 'journey' }) + '</section>'; }
+    if (hasTrain()) { const tt = (s.train && s.train.timetable) || []; h += '<div class="sec"><h2>Revision</h2></div><section class="card list">' + row('Revision timetable', tt.length + ' sessions a week · ' + C.fmtMins(DAYS.reduce((a, [d]) => a + C.plannedMinutesOn(S, C.addDays(C.weekStart(today()), (d + 6) % 7)), 0)) + ' of study' + (s.train.goalsFromTimetable !== false ? ' · sets your Study goals' : ''), 'timetable') + row('Scene viewer', 'Look at every place in any weather and time of day, without a journey', 'sceneViewer') + row('Big screen', 'Ride on a computer or second monitor, then scan to log it', 'bigScreen') + row('Journeys', 'Weather: ' + ({ clear: 'clear', rain: 'rain', storm: 'thunderstorm', fog: 'fog', snow: 'snow', random: 'random' }[s.train.weather || 'clear']) + ' · local-language announcements ' + (['ja', 'zh', 'fr', 'es'].filter((x) => ((s.train.langs || {})[x]) !== false).map((x) => ({ ja: 'JA', zh: 'ZH', fr: 'FR', es: 'ES' })[x]).join(' ') || 'off'), 'settingsForm', { k: 'journey' }) + '</section>'; }
     if (!WEB) h += '<div class="sec"><h2>Anki</h2></div><section class="card list">' + row('Anki settings', esc(s.anki.file) + ' · ' + s.anki.daily + '/' + s.anki.weekly + ' min', 'settingsForm', { k: 'anki' }) + row('Sync now', esc(S.anki.status || ''), 'ankiSync') + row('Award older Anki sessions', 'One-off import of historical earnings', 'ankiPayHistory') + row('Open Anki tracker', esc(s.anki.script), 'openAnki') + '</section>';
     const conflicts = I.conflicts || [];
     if (WEB) h += '<div class="sec"><h2>Data</h2></div><section class="card list">' + row('Back up now', 'Saved on this phone. A backup is made each day (10 kept)', 'backup') + row('Restore a backup', 'Your current data is backed up first', 'restoreList') + row('Download a backup file', 'Keep it somewhere safe, like Google Drive', 'exportJson') + row('Load a backup file', 'Replaces what is here; a backup is made first', 'importFile') + row('Export CSV', 'Every transaction, for spreadsheets', 'exportCsv') + row('Start again', 'Wipe everything and run the setup again', 'resetAll') + '</section>';

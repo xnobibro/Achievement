@@ -24,6 +24,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
 .track{grid-area:tr;position:relative;height:30px}.track .rail{position:absolute;left:0;right:0;top:14px;height:4px;border-radius:2px;background:#33405a}.track .done{position:absolute;left:0;top:14px;height:4px;border-radius:2px;background:#7fe3b8}
 .track .stp{position:absolute;top:9px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#141b26;border:2px solid #9aa8b8}.track .stp.past{background:#7fe3b8;border-color:#7fe3b8}.track .trn{position:absolute;top:0;margin-left:-12px;font-size:22px}
 .phbox{position:absolute;right:28px;top:28px;background:#0b0f14ee;border-radius:16px;padding:14px;max-width:260px;text-align:center;font-size:13px;color:#cfd8e4}.phbox canvas{display:block;margin:0 auto 8px;border-radius:8px;max-width:100%}
+.vpanel{background:#141b26;border-radius:16px;padding:10px 14px}.vrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:4px 0}.vchip{padding:7px 12px;border-radius:999px;background:#253041;font-size:14px}.vchip.on{background:#6f9dff;color:#fff}.vsep{width:1px;height:22px;background:#33405a;margin:0 4px}
 .bs-done{max-width:560px;margin:0 auto;padding:40px 24px;text-align:center}.bs-done canvas{background:#fff;border-radius:14px;margin:16px auto;display:block;max-width:100%}.bs-done .row{justify-content:center}
 .stamp{display:inline-block;padding:10px 18px;border:3px solid #ff6a5a;color:#ff8a7a;border-radius:14px;font-weight:800;transform:rotate(-4deg);font-size:20px}.stamp.no{border-color:#9aa8b8;color:#cfd8e4;transform:none}</style></head><body><div id="app">Loading…</div><script>window.Core=(function AchievementCoreFactory() {
   'use strict';
@@ -3315,9 +3316,10 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
       '<div class="lbl">How long</div><div class="row chips">' + [25, 55, 90].map((m) => '<button class="len' + (m === prefs.length ? ' on' : '') + '" data-m="' + m + '">' + m + ' min</button>').join('') + '<button class="len' + ([25, 55, 90].includes(prefs.length) ? '' : ' on') + '" data-m="custom">Custom</button><input id="lc" type="number" min="5" max="240" placeholder="Minutes" value="' + ([25, 55, 90].includes(prefs.length) ? '' : prefs.length) + '" style="display:' + ([25, 55, 90].includes(prefs.length) ? 'none' : 'block') + '"><span class="muted small" id="lerr"></span></div>' +
       '<div class="lbl">Weather</div><div class="row chips">' + [['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Storm'], ['fog', '🌫 Fog'], ['snow', '❄️ Snow'], ['random', '🎲 Random']].map(([k, l]) => '<button class="wx' + (k === prefs.weather ? ' on' : '') + '" data-w="' + k + '">' + l + '</button>').join('') + '</div>' +
       '<div class="lbl">Announcements in the local language</div><div class="row chips">' + [['ja', 'Japanese'], ['zh', 'Mandarin'], ['fr', 'French'], ['es', 'Spanish']].map(([k, l]) => '<label class="tg"><input type="checkbox" data-l="' + k + '"' + (prefs.langs[k] ? ' checked' : '') + '> ' + l + '</label>').join('') + '</div>' +
-      '<button id="go" class="primary big">Board the train</button><p class="muted small">Press <b>F</b> for full screen and <b>Space</b> to pause once you are riding.</p><p class="muted small"><a href="./" style="color:#9ab8ff">Use Achievement on this device instead</a></p></div>';
+      '<button id="go" class="primary big">Board the train</button> <button id="vw" class="ghost big">🎨 Scene viewer</button><p class="muted small">Press <b>F</b> for full screen and <b>Space</b> to pause once you are riding.</p><p class="muted small"><a href="./" style="color:#9ab8ff">Use Achievement on this device instead</a></p></div>';
     const pick = (cls, key, attr) => document.querySelectorAll('.' + cls).forEach((b) => b.onclick = () => { document.querySelectorAll('.' + cls).forEach((x) => x.classList.remove('on')); b.classList.add('on'); prefs[key] = attr === 'm' ? Number(b.dataset.m) : b.dataset[attr]; if (cls === 'len') $('lc').value = ''; });
     pick('dest', 'dest', 'k'); pick('wx', 'weather', 'w');
+    $('vw').onclick = () => viewer();
     // how long: a preset, or Custom with your own minutes (typing a number selects Custom)
     const lens = document.querySelectorAll('.len'), lc = $('lc');
     const choose = (b) => { lens.forEach((x) => x.classList.remove('on')); b.classList.add('on'); const custom = b.dataset.m === 'custom'; lc.style.display = custom ? 'block' : 'none'; if (custom) lc.focus(); else { prefs.length = Number(b.dataset.m); } $('lerr').textContent = ''; };
@@ -3428,6 +3430,26 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
     let box = $('phbox'); if (box) { box.remove(); return; }
     box = document.createElement('div'); box.id = 'phbox'; box.className = 'phbox'; box.innerHTML = '<canvas id="phqr"></canvas><p>Scan with your phone to show this journey there. Optional: you still scan the code at the end to log it.</p><button class="ghost" id="phx">Close</button>';
     document.querySelector('.win').appendChild(box); drawQR($('phqr'), url, 4); $('phx').onclick = (e) => { e.stopPropagation(); box.remove(); };
+  }
+  // ---------- scene viewer: any place, time of day, weather and motion; no timer, announcements or logging
+  const VIEW = { city: prefs.dest || 'tokyo', tod: 'live', weather: 'clear', motion: 'moving', sound: false };
+  function viewer() {
+    stopRide();
+    const chip = (g, v, l) => '<button class="vchip' + (VIEW[g] === v ? ' on' : '') + '" data-g="' + g + '" data-v="' + esc(v) + '">' + l + '</button>';
+    const city = C.CITIES[VIEW.city] || {};
+    $('app').innerHTML = '<div class="bs-ride"><div class="lcd"><div><div class="nx">Scene viewer</div><div class="nm"><span class="' + (city.lang === 'ja' ? 'ja' : city.lang === 'zh' ? 'zh' : '') + '">' + esc(city.local || '') + '</span><i>' + esc(city.local !== city.name ? city.name : (city.reading || '')) + '</i></div></div><div class="row"><button id="vfs" class="ghost">⛶ Full screen</button><button id="vdone" class="primary">Done</button></div></div>' +
+      '<div class="win"><canvas id="cv"></canvas><div class="wpane"><div class="blind"><i></i></div><div class="wbar"><b></b></div><div class="seal"></div><div class="refl"></div></div></div>' +
+      '<div class="vpanel"><div class="vrow">' + ORDER.filter((k) => C.CITIES[k]).map((k) => chip('city', k, esc(C.CITIES[k].local))).join('') + '</div>' +
+      '<div class="vrow">' + [['live', 'Now'], ['day', '☀️ Day'], ['sunset', '🌇 Sunset'], ['night', '🌙 Night']].map(([v, l]) => chip('tod', v, l)).join('') + '<span class="vsep"></span>' +
+      [['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Storm'], ['fog', '🌫 Fog'], ['snow', '❄️ Snow']].map(([v, l]) => chip('weather', v, l)).join('') + '<span class="vsep"></span>' +
+      [['moving', 'Moving'], ['stopped', 'Stopped'], ['station', 'At a station']].map(([v, l]) => chip('motion', v, l)).join('') + chip('sound', VIEW.sound ? 'on' : 'off', VIEW.sound ? '🔊' : '🔇') + '</div></div></div>';
+    const st = (city.stops || [['Central', '', 'Central']])[0].slice(); st.label = 'STATION';
+    const w = $('cv').parentElement.getBoundingClientRect();
+    scene = window.TrainScene.mount($('cv'), { city: VIEW.city, lang: city.lang || 'en', weather: VIEW.weather, tod: VIEW.tod === 'live' ? undefined : VIEW.tod, moving: VIEW.motion === 'moving', stop: VIEW.motion === 'station' ? st : null, wide: Math.round(132 * Math.max(1.4, (w.width - 24) / Math.max(1, w.height - 24))) + 1 });
+    const snd = window.TrainSound;
+    if (snd && snd.supported) { if (VIEW.sound) { prefs.sound = true; startSound().then(() => snd.rain(VIEW.weather === 'storm' ? 1.7 : VIEW.weather === 'rain' ? 1 : 0)); } else snd.stop(); }
+    document.querySelectorAll('.vchip').forEach((x) => x.onclick = () => { const g = x.dataset.g; VIEW[g] = g === 'sound' ? !VIEW.sound : x.dataset.v; viewer(); });
+    $('vdone').onclick = () => { stopRide(); setup(); }; $('vfs').onclick = fullscreen;
   }
   function pause() { if (!J || J.pausedAt) return; J.pausedAt = Date.now(); saveJ(); }
   function resume() { if (!J || !J.pausedAt) return; J.pausedMs = (J.pausedMs || 0) + (Date.now() - J.pausedAt); J.pausedAt = null; saveJ(); }
