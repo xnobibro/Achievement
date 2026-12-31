@@ -121,7 +121,16 @@ body.riding #nav{display:none}
 #ride .win{position:relative;margin:0 12px;border-radius:28px;padding:11px;background:linear-gradient(#d9dde2,#b9c0c8);box-shadow:inset 0 2px 0 #eef1f4,0 10px 24px rgba(0,0,0,.35);max-width:560px}
 #ride canvas{display:block;width:100%;height:auto;aspect-ratio:192/132;border-radius:18px;image-rendering:pixelated;image-rendering:crisp-edges}
 #ride .glare{position:absolute;inset:11px;border-radius:18px;background:linear-gradient(115deg,rgba(255,255,255,.18),rgba(255,255,255,0) 30%,rgba(255,255,255,0) 72%,rgba(255,255,255,.06));pointer-events:none}
-#ride .sill{margin:-4px 22px 0;height:16px;border-radius:0 0 10px 10px;background:linear-gradient(#9aa3ad,#7d8690);max-width:536px}
+#ride .sill{position:relative;margin:-4px 22px 0;height:16px;border-radius:0 0 10px 10px;background:linear-gradient(#9aa3ad,#7d8690);max-width:536px;box-shadow:0 6px 10px rgba(0,0,0,.25)}
+#ride .sill .cup{position:absolute;left:18px;top:-9px;width:12px;height:14px;border-radius:2px 2px 4px 4px;background:linear-gradient(90deg,#f4efe6,#d8d2c6);box-shadow:inset 0 2px 0 #5a3a2a}
+#ride .sill .cup::after{content:'';position:absolute;right:-5px;top:3px;width:4px;height:6px;border:2px solid #d8d2c6;border-left:0;border-radius:0 4px 4px 0}
+#ride .wpane,.win .wpane{position:absolute;inset:11px;border-radius:18px;overflow:hidden;pointer-events:none}
+.wpane .blind{position:absolute;left:0;right:0;top:0;height:9%;background:repeating-linear-gradient(#e9e2d2 0 3px,#d6cdb9 3px 5px);box-shadow:0 3px 6px rgba(0,0,0,.28);border-bottom:2px solid #b9ae96}
+.wpane .blind i{position:absolute;left:50%;bottom:-7px;width:22px;height:5px;margin-left:-11px;border-radius:3px;background:#8f856f}
+.wpane .wbar{position:absolute;left:0;right:0;top:17%;height:6px;background:linear-gradient(#e4e8ec,#9aa3ad 60%,#7d8690);box-shadow:0 2px 3px rgba(0,0,0,.3)}
+.wpane .wbar b{position:absolute;left:50%;top:-3px;width:18px;height:11px;margin-left:-9px;border-radius:3px;background:linear-gradient(#cfd5db,#8a939d);box-shadow:0 1px 2px rgba(0,0,0,.35)}
+.wpane .seal{position:absolute;inset:0;border-radius:18px;box-shadow:inset 0 0 0 3px #2a2f36,inset 0 0 0 4px rgba(255,255,255,.15),inset 0 6px 14px rgba(0,0,0,.35)}
+.wpane .refl{position:absolute;inset:0;background:linear-gradient(100deg,rgba(255,255,255,0) 0 52%,rgba(255,255,255,.07) 52% 60%,rgba(255,255,255,0) 60% 66%,rgba(255,255,255,.05) 66% 69%,rgba(255,255,255,0) 69%)}
 #ride .panel{margin:16px 14px 0;background:rgba(255,255,255,.06);border-radius:20px;padding:16px}
 #ride .row.end{align-items:flex-end}
 #ride .phase{font-size:14px;font-weight:700;color:#7fe3b8}
@@ -519,6 +528,8 @@ body.riding #nav{display:none}
     if (!Array.isArray(s.passport)) s.passport = [];
     if (!isObj(s.topics)) s.topics = {};
     if (!Array.isArray(s.papers)) s.papers = [];
+    if (s.remote && (!isObj(s.remote) || !(num(s.remote.start) > 0) || now.getTime() > num(s.remote.start) + (num(s.remote.planned) + 60) * 60000)) s.remote = null;
+    if (s.remote === undefined) s.remote = null;
     if (s.settings.train && s.settings.train.pace && !isDay(s.settings.train.pace.start)) s.settings.train.pace.start = (s.meta && isDay(s.meta.createdDate) && s.meta.createdDate <= today) ? s.meta.createdDate : today;
     { const have = new Set(s.achievements.map((x) => x.id));
       for (const def of trainAchievements()) if (!have.has(def.id)) s.achievements.push(Object.assign(def, { fresh: true }));
@@ -1379,6 +1390,26 @@ body.riding #nav{display:none}
       return { id, name: subjectName(s, id), list: l, count: l.length, latest: last.pct, best: Math.max.apply(null, l.map((x) => x.pct)), avg: l.reduce((a, x) => a + x.pct, 0) / l.length, change: prev ? last.pct - prev.pct : null };
     }).sort((a, b) => a.name.localeCompare(b.name));
   }
+  // The revision side of a week: timetable, journeys, topics, hard topics coming back, past papers, next week's focus
+  function revisionWeek(s, w, today) {
+    today = today || dayKey(); const end = minDay(addDays(w, 6), today), nextStart = addDays(w, 7), nextEnd = addDays(w, 13);
+    const pl = subjectPlan(s, w, end);
+    const trips = s.ledger.filter((t) => t.trip && isLive(s, t) && t.date >= w && t.date <= end);
+    const before = new Set(s.passport.filter((p) => p.date < w).map((p) => p.key));
+    const newPlaces = [...new Set(s.passport.filter((p) => p.date >= w && p.date <= end && !before.has(p.key)).map((p) => p.name))];
+    const topics = []; for (const t of trips) if (t.trip.topic && t.trip.topic.name && !topics.some((x) => x.name === t.trip.topic.name)) topics.push({ name: t.trip.topic.name, subject: subjectName(s, t.subjectId), rating: t.trip.topic.rating || '' });
+    const hardDue = [];
+    for (const id of Object.keys(s.topics || {})) { const m = topicMarks(s, id), list = topicList(id); for (const [i, d] of Object.entries(m.hard)) if (d >= nextStart && d <= nextEnd && list[i]) hardDue.push({ subject: subjectName(s, id), name: list[i], date: d }); }
+    const papers = (s.papers || []).filter((p) => p.date >= w && p.date <= end).map((p) => ({ name: subjectName(s, p.subjectId) + ' ' + p.name, pct: num(p.max) > 0 ? num(p.score) / num(p.max) : 0 }));
+    const behind = pl.rows ? pl.rows.filter((r) => r.plan > 0).map((r) => ({ id: r.id, name: subjectName(s, r.id), gap: r.plan - r.done, pct: r.done / r.plan })).sort((a, b) => a.pct - b.pct) : [];
+    const focus = behind.length && behind[0].pct < 1 ? behind[0] : null;
+    return { week: w, plan: pl.planTotal, done: pl.doneTotal, journeys: trips.length, full: trips.filter((t) => t.trip.full).length, newPlaces, topics, hardDue: hardDue.sort((a, b) => (a.date < b.date ? -1 : 1)), papers, focus, behind: behind.filter((b) => b.pct < 1).slice(0, 3) };
+  }
+  function remoteTimer(s, now) {
+    const r = s.remote; if (!r || s.timer) return null; now = now || Date.now();
+    if (now > r.start + (r.planned + 60) * 60000) return null;
+    return { id: 'remote', mode: 'train', startedAt: r.start, pausedAt: null, pausedMs: 0, targetMin: r.planned, work: 25, brk: 5, subjectId: '', remote: true, trip: { dest: r.dest, weather: r.weather } };
+  }
   function passportStats(s) {
     const seen = {};
     const live = (p) => { if (!p.txn) return true; const t = s.ledger.find((x) => x.id === p.txn); return !!t && isLive(s, t); };
@@ -1694,8 +1725,22 @@ body.riding #nav{display:none}
     },
     // A journey run on the big screen (a computer), logged on the phone by scanning its code at the end.
     // The code can only be logged once, and only for the minutes it says were ridden.
+    // A journey just started on the big screen: the phone shows it (Today and the widget) until it is logged or runs out.
+    remoteStart(s, a, now) {
+      const id = String(a.id || '').slice(0, 40); if (!/^[a-z0-9]{6,40}$/i.test(id)) fail('That code is not from the big screen.');
+      const start = Math.round(num(a.start)), planned = Math.round(num(a.planned));
+      if (!(start > 0) || start > now.getTime() + 10 * 60000) fail('That journey starts in the future. Check the clock on the computer.');
+      if (!(planned >= 1 && planned <= 300)) fail('That code has no journey length.');
+      if (now.getTime() > start + (planned + 60) * 60000) fail('That journey has already finished. Scan the code at the end to log it.');
+      if (s.ledger.some((t) => t.key === 'big:' + id)) fail('That journey was already logged.');
+      const dest = cityOf(a.dest || {}) || cityOf({ key: 'london' });
+      s.remote = { id, start, planned, subject: String(a.subject || '').slice(0, 60), dest: { key: dest.key, name: dest.name, local: dest.local, reading: dest.reading, lang: dest.lang }, weather: WEATHERS.includes(a.weather) ? a.weather : 'clear' };
+      return { msg: 'On the big screen: ' + (dest.local !== dest.name ? dest.local + ' ' : '') + dest.name + ' · ' + planned + ' min' };
+    },
+    remoteClear(s) { s.remote = null; return { msg: 'Cleared' }; },
     journeyLog(s, a, now) {
       const id = String(a.id || '').slice(0, 40); if (!/^[a-z0-9]{6,40}$/i.test(id)) fail('That code is not from the big screen.');
+      if (s.remote && s.remote.id === id) s.remote = null;
       const start = Math.round(num(a.start)), mins = Math.round(num(a.mins)), planned = Math.round(num(a.planned, mins));
       if (!(start > 0) || start > now.getTime() + 10 * 60000) fail('That journey starts in the future. Check the clock on the computer.');
       if (!(mins >= 1) || mins > 300 || mins > planned + 1) fail('That code has no minutes to log.');
@@ -1911,7 +1956,7 @@ body.riding #nav{display:none}
     addTxn, reverse, activeKey, pointsFor, logActivity, evaluate,
     challengeStatus, achievementStatus, randomQuestFor, stageLabel,
     ankiSessionDate, ankiKeys, ankiReconcile, ankiNewSession, ankiLabel, ankiSubjectId, ankiOrphanMissing, ankiPayHistory,
-    timerInfo, timerElapsedMs, pomodoroWork, CITIES, SPEC_TOPICS, cityOf, trainSegments, trainInfo, trainNo, plannedMinutesOn, weakestSubject, departures, tripSuggestions, passportStats, topicList, topicMarks, pickTopic, examPhase, behindSubjects, nextUp, trainAchievements, subjectAchievement, pickWeather, WEATHERS, topicCoverage, examPace, sessionQuality, subjectTrend, paperStats, subjectPlan, cleanTimetable, timetableGoals, studyWeekTarget,
+    timerInfo, timerElapsedMs, pomodoroWork, CITIES, SPEC_TOPICS, cityOf, trainSegments, trainInfo, trainNo, plannedMinutesOn, weakestSubject, departures, tripSuggestions, passportStats, topicList, topicMarks, pickTopic, examPhase, behindSubjects, nextUp, trainAchievements, subjectAchievement, revisionWeek, remoteTimer, pickWeather, WEATHERS, topicCoverage, examPace, sessionQuality, subjectTrend, paperStats, subjectPlan, cleanTimetable, timetableGoals, studyWeekTarget,
     redemptions, rewardStatus, averageDaily,
     neglectedSubjects, subjectTotals, lifetimeSubjects, studyBetween, ankiBetween, summary, bests, completionRate, weeklyCompletionRate, areaLevels, weeklyReview, recommendations, goalProgress,
     mergeInto, applyOp, OPS, toCsv
@@ -1972,7 +2017,20 @@ body.riding #nav{display:none}
   const P = (g, x, y, col) => R(g, x, y, 1, 1, col);
   const lit = () => (TOD === 'night' ? '#ffd98a' : TOD === 'sunset' ? '#ffd0a0' : '#e8f2fb');
   const unlit = (c) => mix(tone(c), '#000000', TOD === 'night' ? 0.25 : 0.2);
-  const litP = (r) => (TOD === 'night' ? 0.55 : TOD === 'sunset' ? 0.4 : 0.32);
+  // How many windows are lit. Around sunset they come on one by one (the same random draws are used each
+  // rebuild, so a window that is on stays on); late at night some go off; at dawn they go off again.
+  let LIT = null;
+  function lightsAt(d) {
+    d = d || new Date(); const h = d.getHours() + d.getMinutes() / 60, m = d.getMonth(), ss = SUNSET[m], sr = SUNRISE[m];
+    let v;
+    if (h >= ss - 0.6 && h <= ss + 0.9) v = 0.3 + 0.27 * (h - (ss - 0.6)) / 1.5;
+    else if (h >= sr - 0.6 && h <= sr + 0.6) v = 0.45 - 0.13 * (h - (sr - 0.6)) / 1.2;
+    else if (h > ss + 0.9 && h < 23) v = 0.57;
+    else if (h >= 23 || h < sr - 0.6) v = 0.45;
+    else v = 0.32;
+    return Math.round(v * 50) / 50;
+  }
+  const litP = (r) => (LIT !== null ? LIT : TOD === 'night' ? 0.55 : TOD === 'sunset' ? 0.4 : 0.32);
 
   function sky(g, palette) {
     const pal = palette || SKY[TOD];
@@ -2310,7 +2368,7 @@ body.riding #nav{display:none}
       for (let xx = x + 3; xx < x + w - 3; xx += 2) P(L.g, xx, base - 9, tone(['#e8a030', '#d84a3a', '#5aa83a', '#f2e0a0'][(xx >> 1) % 4]));
       R(L.g, x + w / 2, base - 22, 1, 14, tone('#3a3a3a'));
       for (let yy = 0; yy < 5; yy++) R(L.g, x + 1 + yy, base - 24 + yy, w - 2 - yy * 2, 1, (yy % 2) ? col : mix(col, '#ffffff', 0.25));
-      if (r() < 0.5) { const sg = [['SUYA', '#1a1a1a', '#f2c21c'], ['MAMA PUT', '#2a9a5a', '#ffffff'], ['POS', '#2a4ad8', '#ffffff'], ['PHONES', '#d84a3a', '#ffffff']][k++ % 4]; L.g.font = '800 8px -apple-system, Inter, Helvetica, sans-serif'; if (L.g.measureText(sg[0]).width + 6 < w + 6) hsign(L.g, x, base - 36, sg[0], sg[1], sg[2]); }
+      if (r() < 0.5) { const sg = [['SUYA', '#1a1a1a', '#f2c21c'], ['MAMA PUT', '#2a9a5a', '#ffffff'], ['POS', '#2a4ad8', '#ffffff'], ['PHONES', '#d84a3a', '#ffffff'], ['AMALA', '#7a4a2a', '#ffffff'], ['CHEMIST', '#2a8a4a', '#ffffff'], ['RECHARGE', '#f2c21c', '#1a1a1a']][k++ % 7]; L.g.font = '800 8px -apple-system, Inter, Helvetica, sans-serif'; if (L.g.measureText(sg[0]).width + 6 < w + 6) hsign(L.g, x, base - 36, sg[0], sg[1], sg[2]); }
       if (TOD === 'night') { L.g.globalAlpha = 0.3; R(L.g, x, base - 12, w, 12, '#ffcf70'); L.g.globalAlpha = 1; }
       x += w + 3;
     }
@@ -2666,23 +2724,23 @@ body.riding #nav{display:none}
   function lanterns(L, y, step) { for (let x = 0; x < L.w; x++) P(L.g, x, y + Math.round(Math.abs(Math.sin(x / step * Math.PI)) * 2), tone('#3a3a3a')); for (let x = 6; x < L.w; x += step) { R(L.g, x, y, 1, 3, tone('#3a3a3a')); R(L.g, x - 2, y + 3, 5, 5, TOD === 'night' ? '#ff4a3a' : tone('#d8322a')); P(L.g, x, y + 8, tone('#e0b040')); if (TOD === 'night') { L.g.globalAlpha = 0.3; R(L.g, x - 4, y + 1, 9, 9, '#ff6a4a'); L.g.globalAlpha = 1; } } }
   // ---------- cities. Each returns { static, layers: [{L, speed}] }
   const SIGNS = {
-    tokyo: [['本屋', '#ffffff', '#c8202a'], ['銀行', '#1f7a5a', '#ffffff'], ['薬局', '#2f7fd8', '#ffffff'], ['寿司', '#f2c94c', '#2a1a00'], ['ラーメン', '#ffd34d', '#2a1000'], ['喫茶', '#6b2e20', '#ffffff']],
-    kyoto: [['抹茶', '#3a6a3a', '#ffffff'], ['旅館', '#ffffff', '#2a2a2a'], ['和菓子', '#7a2f2f', '#ffffff'], ['茶', '#e8d8b0', '#3a2a10']],
-    shanghai: [['书店', '#ff3b6b', '#ffffff'], ['咖啡', '#20c6d8', '#00262b'], ['面馆', '#ffcc33', '#3a2a00'], ['超市', '#8b5cf6', '#ffffff']],
-    beijing: [['饺子', '#d8322a', '#ffe9a0'], ['烤鸭', '#a8262a', '#ffffff'], ['茶馆', '#2a6a4a', '#ffffff'], ['银行', '#2a4aa0', '#ffffff']],
-    chongqing: [['火锅', '#e8322a', '#ffe9a0'], ['小面', '#ffcc33', '#3a1a00'], ['茶馆', '#2a6a4a', '#ffffff'], ['超市', '#2f7fd8', '#ffffff']],
-    london: [['CAFE', '#2a5a3a', '#ffffff'], ['BOOKS', '#8a2a2a', '#ffffff'], ['CHEMIST', '#2a6ab0', '#ffffff'], ['PUB', '#1a1a1a', '#e8c060'], ['BAKERY', '#e8c060', '#2a1a00']],
-    naples: [['PIZZERIA', '#c8202a', '#ffffff'], ['CAFFÈ', '#2a5a3a', '#ffffff'], ['GELATO', '#f0a0b0', '#3a1a20'], ['FARMACIA', '#2a8a4a', '#ffffff']],
-    barcelona: [['FARMÀCIA', '#2a9a4a', '#ffffff'], ['CAFÈ', '#7a2a2a', '#ffffff'], ['TAPAS', '#e0a12a', '#2a1a00'], ['FORN', '#3a5aa8', '#ffffff']],
-    derby: [['CHIPPY', '#2a6ab0', '#ffffff'], ['CAFE', '#2a5a3a', '#ffffff'], ['BOOKS', '#8a2a2a', '#ffffff'], ['PUB', '#1a1a1a', '#e8c060']],
-    paris: [['BOULANGERIE', '#2a3a6a', '#f2e0b0'], ['CAFÉ', '#7a2a2a', '#ffffff'], ['PHARMACIE', '#2a8a4a', '#ffffff'], ['TABAC', '#c8322a', '#ffffff']],
-    rio: [['PADARIA', '#c8502a', '#ffffff'], ['AÇAÍ', '#5a2a6a', '#ffffff'], ['FARMÁCIA', '#2a8a4a', '#ffffff'], ['SUCOS', '#f2c21c', '#2a1a00']],
-    seoul: [['카페', '#2a5a3a', '#ffffff'], ['치킨', '#e8a020', '#2a1a00'], ['편의점', '#2a6ad8', '#ffffff'], ['약국', '#2a8a4a', '#ffffff'], ['노래방', '#c8327a', '#ffffff']],
-    osaka: [['たこ焼き', '#e8502a', '#ffffff'], ['お好み焼き', '#2a2a2a', '#ffd98a'], ['串カツ', '#c8322a', '#ffffff'], ['ラーメン', '#ffd98a', '#2a1a00']],
-    hongkong: [['茶餐廳', '#c8322a', '#ffe9a0'], ['藥房', '#2a8a4a', '#ffffff'], ['金舖', '#d8a020', '#2a1a00'], ['麵家', '#2a4aa0', '#ffffff']],
-    abuja: [['SUYA', '#1a1a1a', '#f2c21c'], ['BUKA', '#2a8a4a', '#ffffff'], ['PHARMACY', '#2a6ab0', '#ffffff'], ['POS', '#c8322a', '#ffffff']],
-    ypres: [['FRITUUR', '#e0a12a', '#2a1a00'], ['BAKKERIJ', '#7a2a2a', '#ffffff'], ['APOTHEEK', '#2a8a4a', '#ffffff'], ['CHOCOLADE', '#4a2a1a', '#f2d8a0']],
-    newyork: [['DELI', '#c8202a', '#ffffff'], ['PIZZA', '#2a6a3a', '#ffffff'], ['BODEGA', '#f2c21c', '#1a1a1a'], ['24/7', '#1a1a1a', '#ffffff']],
+    tokyo: [['本屋', '#ffffff', '#c8202a'], ['銀行', '#1f7a5a', '#ffffff'], ['薬局', '#2f7fd8', '#ffffff'], ['寿司', '#f2c94c', '#2a1a00'], ['ラーメン', '#ffd34d', '#2a1a00'], ['喫茶', '#7a2f2f', '#ffffff'], ['コンビニ', '#2a8a4a', '#ffffff'], ['居酒屋', '#c8322a', '#ffe9a0'], ['カラオケ', '#c8327a', '#ffffff']],
+    kyoto: [['抹茶', '#3a6a3a', '#ffffff'], ['旅館', '#ffffff', '#2a2a2a'], ['和菓子', '#7a2f2f', '#ffffff'], ['茶', '#e8d8b0', '#3a2a10'], ['湯豆腐', '#f4efe6', '#3a2a10'], ['着物', '#6a2a5a', '#ffffff'], ['京料理', '#2a2a2a', '#e8d8b0'], ['甘味処', '#c8502a', '#ffffff']],
+    shanghai: [['书店', '#ff3b6b', '#ffffff'], ['咖啡', '#20c6d8', '#00262b'], ['面馆', '#ffcc33', '#3a2a00'], ['超市', '#8b5cf6', '#ffffff'], ['小笼包', '#c8322a', '#ffe9a0'], ['奶茶', '#f0a0b0', '#3a1a20'], ['药店', '#2a8a4a', '#ffffff'], ['银行', '#2a4aa0', '#ffffff']],
+    beijing: [['饺子', '#d8322a', '#ffe9a0'], ['烤鸭', '#a8262a', '#ffffff'], ['茶馆', '#2a6a4a', '#ffffff'], ['银行', '#2a4aa0', '#ffffff'], ['炸酱面', '#7a4a2a', '#ffe9a0'], ['包子', '#f4efe6', '#7a2a1a'], ['药店', '#2a8a4a', '#ffffff'], ['京剧', '#c8322a', '#f2c94c']],
+    chongqing: [['火锅', '#e8322a', '#ffe9a0'], ['小面', '#ffcc33', '#3a1a00'], ['茶馆', '#2a6a4a', '#ffffff'], ['超市', '#2f7fd8', '#ffffff'], ['串串', '#c8322a', '#ffffff'], ['酸辣粉', '#e8702a', '#ffffff'], ['麻辣烫', '#a8222a', '#ffe9a0'], ['药店', '#2a8a4a', '#ffffff']],
+    london: [['CAFE', '#2a5a3a', '#ffffff'], ['BOOKS', '#8a2a2a', '#ffffff'], ['CHEMIST', '#2a6ab0', '#ffffff'], ['PUB', '#1a1a1a', '#e8c060'], ['BAKERY', '#e8c060', '#2a1a00'], ['NEWS', '#c8202a', '#ffffff'], ['BARBER', '#1f2a5a', '#ffffff'], ['DELI', '#2a2a2a', '#ffffff']],
+    naples: [['PIZZERIA', '#c8202a', '#ffffff'], ['CAFFÈ', '#2a5a3a', '#ffffff'], ['GELATO', '#f0a0b0', '#3a1a20'], ['FARMACIA', '#2a8a4a', '#ffffff'], ['TRATTORIA', '#7a2a1a', '#f2e0b0'], ['TABACCHI', '#1f2a5a', '#ffffff'], ['FRIGGITORIA', '#e8a020', '#2a1a00']],
+    barcelona: [['FARMÀCIA', '#2a9a4a', '#ffffff'], ['CAFÈ', '#7a2a2a', '#ffffff'], ['TAPAS', '#e0a12a', '#2a1a00'], ['FORN', '#3a5aa8', '#ffffff'], ['XURRERIA', '#c8502a', '#ffffff'], ['LLIBRERIA', '#2a5a3a', '#ffffff'], ['VERMUT', '#7a1a2a', '#f2e0b0']],
+    derby: [['CHIPPY', '#2a6ab0', '#ffffff'], ['CAFE', '#2a5a3a', '#ffffff'], ['BOOKS', '#8a2a2a', '#ffffff'], ['PUB', '#1a1a1a', '#e8c060'], ['BARBER', '#1f2a5a', '#ffffff'], ['NEWS', '#c8202a', '#ffffff'], ['BAKERY', '#e8c060', '#2a1a00']],
+    paris: [['BOULANGERIE', '#2a3a6a', '#f2e0b0'], ['CAFÉ', '#7a2a2a', '#ffffff'], ['PHARMACIE', '#2a8a4a', '#ffffff'], ['TABAC', '#c8322a', '#ffffff'], ['FROMAGERIE', '#f2e0b0', '#2a3a6a'], ['BRASSERIE', '#1a1a1a', '#e8c060'], ['LIBRAIRIE', '#2a5a3a', '#ffffff'], ['CRÊPERIE', '#c8502a', '#ffffff']],
+    rio: [['PADARIA', '#c8502a', '#ffffff'], ['AÇAÍ', '#5a2a6a', '#ffffff'], ['FARMÁCIA', '#2a8a4a', '#ffffff'], ['SUCOS', '#f2c21c', '#2a1a00'], ['CHURRASCO', '#7a2a1a', '#ffe9a0'], ['LANCHES', '#2a6ad8', '#ffffff'], ['BAR', '#1a1a1a', '#f2c21c'], ['MERCADO', '#2a8a4a', '#ffffff']],
+    seoul: [['카페', '#2a5a3a', '#ffffff'], ['치킨', '#e8a020', '#2a1a00'], ['편의점', '#2a6ad8', '#ffffff'], ['약국', '#2a8a4a', '#ffffff'], ['노래방', '#c8327a', '#ffffff'], ['떡볶이', '#d8322a', '#ffffff'], ['김밥', '#2a2a2a', '#ffd98a'], ['서점', '#7a2f2f', '#ffffff']],
+    osaka: [['たこ焼き', '#e8502a', '#ffffff'], ['お好み焼き', '#2a2a2a', '#ffd98a'], ['串カツ', '#c8322a', '#ffffff'], ['ラーメン', '#ffd98a', '#2a1a00'], ['焼肉', '#7a2a1a', '#ffe9a0'], ['うどん', '#f4efe6', '#2a1a00'], ['居酒屋', '#c8322a', '#ffe9a0']],
+    hongkong: [['茶餐廳', '#c8322a', '#ffe9a0'], ['藥房', '#2a8a4a', '#ffffff'], ['金舖', '#d8a020', '#2a1a00'], ['麵家', '#2a4aa0', '#ffffff'], ['燒臘', '#a8222a', '#ffe9a0'], ['粥麵', '#f4efe6', '#7a2a1a'], ['找換', '#2a2a2a', '#ffd98a'], ['大押', '#5a2a6a', '#ffffff']],
+    abuja: [['SUYA', '#1a1a1a', '#f2c21c'], ['BUKA', '#2a8a4a', '#ffffff'], ['PHARMACY', '#2a6ab0', '#ffffff'], ['POS', '#c8322a', '#ffffff'], ['SHAWARMA', '#e8702a', '#ffffff'], ['BARBER', '#1f2a5a', '#ffffff'], ['RECHARGE', '#f2c21c', '#1a1a1a']],
+    ypres: [['FRITUUR', '#e0a12a', '#2a1a00'], ['BAKKERIJ', '#7a2a2a', '#ffffff'], ['APOTHEEK', '#2a8a4a', '#ffffff'], ['CHOCOLADE', '#4a2a1a', '#f2d8a0'], ['BRASSERIE', '#1a1a1a', '#e8c060'], ['SLAGERIJ', '#a8222a', '#ffffff'], ['BIER', '#e8c060', '#2a1a00']],
+    newyork: [['DELI', '#c8202a', '#ffffff'], ['PIZZA', '#2a6a3a', '#ffffff'], ['BODEGA', '#f2c21c', '#1a1a1a'], ['24/7', '#1a1a1a', '#ffffff'], ['DINER', '#c8322a', '#ffffff'], ['BAGELS', '#7a4a2a', '#ffffff'], ['NAILS', '#c8327a', '#ffffff']],
     custom: [['CAFE', '#2a5a3a', '#ffffff'], ['BOOKS', '#8a2a2a', '#ffffff'], ['MARKET', '#2a6ab0', '#ffffff'], ['BAKERY', '#e8c060', '#2a1a00']]
   };
   const MIDC = ['#8da0b5', '#a89a8e', '#9aa7b3', '#b0a38f', '#8e9cab'], NEARC = ['#6b7480', '#7b6b62', '#66707a', '#776f63'], FARC = ['#a9bfd6'];
@@ -3042,10 +3100,39 @@ body.riding #nav{display:none}
     if (!m.plane) { m.planeIn -= dt; if (m.planeIn <= 0) m.plane = { x: W + 10, y: 10 + Math.random() * 16 }; }
     else { const p = m.plane; p.x -= 9 * dt; R(g, p.x, p.y, 6, 1, TOD === 'night' ? '#3a3e56' : '#e8ecf0'); P(g, p.x + 2, p.y - 1, TOD === 'night' ? '#3a3e56' : '#e8ecf0'); if (Math.floor(p.x * 2) % 6 < 2) P(g, p.x + 5, p.y, '#ff5a5a'); if (TOD !== 'night') { g.globalAlpha = 0.35; R(g, p.x + 6, p.y, 14, 1, '#ffffff'); g.globalAlpha = 1; } if (p.x < -24) { m.plane = null; m.planeIn = 40 + Math.random() * 60; } }
   }
+  // street life: [kind, layer (2 = middle, 3 = nearest), ground line, own speed (negative = right to left)]
+  const STREET = {
+    tokyo: [['train', 2, 104, 26], ['taxi', 3, 122, -14], ['taxi', 3, 122, 11]], kyoto: [['bike', 3, 122, 7], ['bus', 3, 122, -9, '#2a8a4a'], ['bike', 3, 122, -6]],
+    shanghai: [['scooter', 3, 122, 13], ['scooter', 3, 122, -10]], ypres: [['bike', 3, 122, 8], ['tractor', 2, 113, 3]],
+    newforest: [['pony', 2, 112, 2, '#6a4a32'], ['pony', 2, 112, -1.5, '#d8d0c4'], ['deer', 2, 110, 5], ['pony', 3, 120, 1.2, '#3a2a22']],
+    london: [['bus', 3, 122, 9, '#c8202a', true], ['taxi', 3, 122, -12, '#1a1a1a']], derby: [['bus', 3, 122, -8, '#2a5aa8']], hakuba: [['kayak', 2, 112, 4]]
+  };
+  function sprite(g, k, x, base, dir, col, deck, t) {
+    const lamp = TOD === 'night' ? '#ffd98a' : tone('#cfe0ec');
+    if (k === 'train') { for (let i = 0; i < 3; i++) { const cx = x + i * 27; R(g, cx, base - 9, 26, 7, tone('#d8dde2')); R(g, cx, base - 5, 26, 1, tone('#5aaa3a')); for (let w = cx + 2; w < cx + 24; w += 4) R(g, w, base - 8, 3, 2, lamp); } R(g, x, base - 2, 80, 1, tone('#5a5a5a')); }
+    else if (k === 'taxi') { const c = tone(col || '#2a2a2a'); R(g, x, base - 6, 15, 4, c); R(g, x + 3, base - 9, 9, 3, c); R(g, x + 4, base - 8, 7, 2, lamp); R(g, x + 6, base - 10, 3, 1, tone('#f2c21c')); R(g, x + 2, base - 2, 3, 2, tone('#111111')); R(g, x + 10, base - 2, 3, 2, tone('#111111')); if (TOD === 'night') { P(g, dir > 0 ? x + 14 : x, base - 5, '#fff4c0'); } }
+    else if (k === 'bus') { const c = tone(col || '#c8202a'), h = deck ? 15 : 10; R(g, x, base - h - 2, 28, h, c); for (let w = x + 2; w < x + 26; w += 4) { R(g, w, base - h, 3, 3, lamp); if (deck) R(g, w, base - h + 7, 3, 3, lamp); } R(g, x + 3, base - 2, 4, 2, tone('#111111')); R(g, x + 21, base - 2, 4, 2, tone('#111111')); }
+    else if (k === 'bike' || k === 'scooter') { const w = tone('#1a1a1a'); for (const wx of [x, x + 7]) { R(g, wx, base - 3, 3, 3, w); } R(g, x + 2, base - 5, 6, 1, tone(k === 'scooter' ? '#e8e8e8' : '#c8322a')); const leg = Math.floor(t * 6) % 2; R(g, x + 3, base - 10, 2, 5, tone(['#2a5ad8', '#c8502a', '#2a8a4a'][Math.abs(Math.floor(x)) % 3])); R(g, x + 3, base - 12, 2, 2, tone('#e8b890')); P(g, x + 3 + leg, base - 4, tone('#2a2a2a')); if (k === 'scooter') R(g, x + 7, base - 8, 1, 4, tone('#5a5a5a')); }
+    else if (k === 'tractor') { R(g, x, base - 8, 12, 5, tone('#2a8a3a')); R(g, x + 8, base - 13, 5, 5, tone('#2a8a3a')); R(g, x + 9, base - 12, 3, 2, lamp); R(g, x, base - 4, 5, 4, tone('#1a1a1a')); R(g, x + 9, base - 3, 3, 3, tone('#1a1a1a')); }
+    else if (k === 'pony') pony(g, x, base, col || '#6a4a32', Math.floor(t / 3 + x) % 3 === 0);
+    else if (k === 'deer') { const c = tone('#8a5a32'); R(g, x, base - 7, 9, 3, c); R(g, x + 1, base - 4, 1, 4, c); R(g, x + 7, base - 4, 1, 4, c); R(g, x + 8, base - 11, 2, 4, c); R(g, x + 9, base - 12, 3, 2, c); P(g, x + 8, base - 14, tone('#5a3a1a')); P(g, x + 11, base - 14, tone('#5a3a1a')); P(g, x - 1, base - 7, tone('#f0e8dc')); }
+    else if (k === 'kayak') { R(g, x, base - 2, 14, 2, tone('#e8502a')); R(g, x + 6, base - 6, 2, 4, tone('#2a5ad8')); R(g, x + 6, base - 7, 2, 1, tone('#e8b890')); const pa = Math.floor(t * 3) % 2; R(g, x + 2, base - 4 - pa, 10, 1, tone('#5a4030')); }
+  }
+  function makeStreet(city) { return (STREET[city] || []).map((d, i) => ({ k: d[0], layer: d[1], y: d[2], vx: d[3], col: d[4], deck: d[5], x: (i * 97 + 30) % (W + 60) })); }
+  function drawStreet(g, list, layerIdx, speed, v, dt, t) {
+    for (const s of list) { if (s.layer !== layerIdx) continue; s.x += (s.vx - speed * v) * dt; const w = s.k === 'train' ? 82 : 30;
+      if (s.x < -w - 10) s.x = W + 10 + Math.random() * 80; if (s.x > W + 90) s.x = -w - 10 - Math.random() * 40; sprite(g, s.k, s.x, s.y, s.vx, s.col, s.deck, t); }
+  }
   function drawBoats(g, m, layerIdx, speed, v, dt) {
     for (const b of m.boats) { if (b.layer !== layerIdx) continue; b.x += (b.vx - speed * v) * dt; if (b.x < -24) b.x = W + 20 + Math.random() * 60; if (b.x > W + 24) b.x = -24;
       const hull = tone(b.kind ? '#f4f4f0' : '#c8322a'); R(g, b.x, b.y, 12, 2, hull); R(g, b.x + 3, b.y - 2, 6, 2, tone('#e8ecf0')); P(g, b.x + 4, b.y - 1, TOD === 'night' ? '#ffd98a' : tone('#3a4a5a'));
       g.globalAlpha = 0.5; R(g, b.x + (b.vx > 0 ? -4 : 12), b.y + 2, 4, 1, '#ffffff'); g.globalAlpha = 1; }
+  }
+  // wet ground in rain: the street above is mirrored, faintly, in the ground under the train
+  function wetGround(g, ly, x0, wx, t) {
+    g.save(); g.beginPath(); g.rect(0, 122, W, 10); g.clip(); g.globalAlpha = wx === 'storm' ? 0.3 : 0.24; g.translate(0, 244); g.scale(1, -1);
+    for (let x = x0; x < W; x += ly.L.w) blit(g, ly.L.c, x, 0);
+    g.restore(); g.globalAlpha = 0.18; for (let i = 0; i < 6; i++) { const y = 123 + ((i * 7 + Math.floor(t * 3)) % 9), x = ((i * 53 + t * 20) % (W + 30)) - 20; R(g, x, y, 14, 1, '#cfe0f0'); } g.globalAlpha = 1;
   }
   function mount(canvas, opts) {
     W = opts && opts.wide ? (typeof opts.wide === 'number' ? Math.max(192, Math.min(520, Math.round(opts.wide))) : 236) : 192;
@@ -3060,10 +3147,11 @@ body.riding #nav{display:none}
     let dist = 0, tunOff = 0;
     function tunnel(g, dt) {
       dist += v * dt; tunOff = (tunOff + 160 * v * dt) % 64;
-      if (st) return;
+      if (st) { if (window.TrainSound && window.TrainSound.tunnel) window.TrainSound.tunnel(0); return; }
       const c = dist % 150, SHED = [20, 27], TUN = [27, 34];
       const ramp = (a, b, t) => Math.max(0, Math.min(1, Math.min(t - a, b - t) / 0.6));
       const shed = c > SHED[0] && c < SHED[1] ? ramp(SHED[0], SHED[1], c) : 0, tun = c > TUN[0] - 0.6 && c < TUN[1] ? ramp(TUN[0] - 0.6, TUN[1], c) : 0;
+      if (window.TrainSound && window.TrainSound.tunnel) window.TrainSound.tunnel(Math.max(shed * 0.45, tun));
       if (shed > 0) {
         g.globalAlpha = 0.45 * shed; g.fillStyle = '#10140e'; g.fillRect(0, 0, W, H);
         g.globalAlpha = shed; const col = tone('#8a8e80'), dk = mix(col, '#000000', 0.35);
@@ -3077,9 +3165,9 @@ body.riding #nav{display:none}
         g.globalAlpha = 1;
       }
     }
-    let ps = null, psKind = '', flash = 0, nextBolt = 6 + Math.random() * 10, movers = makeMovers(o.city);
+    let ps = null, psKind = '', flash = 0, nextBolt = 6 + Math.random() * 10, movers = makeMovers(o.city), street = makeStreet(o.city);
     const todFor = () => (o.city === 'space' ? 'day' : (o.tod || timeOfDay()));
-    function ensure() { const tod = todFor(); const k = o.city + '|' + tod + '|' + o.seed; if (k !== key) { TOD = tod; scene = build(o.city, o.seed); key = k; } }
+    function ensure() { const tod = todFor(), lv = o.tod ? null : lightsAt(); const k = o.city + '|' + tod + '|' + o.seed + '|' + lv; if (k !== key) { TOD = tod; LIT = lv; scene = build(o.city, o.seed); LIT = null; key = k; } }
     function frame(ts) {
       if (dead) return;
       const dt = Math.min(0.1, last ? (ts - last) / 1000 : 0); last = ts;
@@ -3095,7 +3183,7 @@ body.riding #nav{display:none}
       const wx = o.city === 'space' ? 'clear' : (o.weather || 'clear');
       if (wx !== 'storm' && wx !== 'fog') drawSkyMovers(g, movers, v, dt); else if (movers.ufo) drawSkyMovers(g, movers, v, dt);
       drawBoats(g, movers, -1, 0, v, dt);
-      scene.layers.forEach((ly, i) => { off[i] = (off[i] + ly.speed * v * dt) % ly.L.w; for (let x = -Math.floor(off[i] * SS) / SS; x < W; x += ly.L.w) blit(g, ly.L.c, x, 0); if (wx === 'fog' && (i === 1 || i === 2)) fogLayer(g, i === 1 ? 0.5 : 0.28); if (i === 2) drawBoats(g, movers, 2, ly.speed, v, dt); });
+      scene.layers.forEach((ly, i) => { off[i] = (off[i] + ly.speed * v * dt) % ly.L.w; for (let x = -Math.floor(off[i] * SS) / SS; x < W; x += ly.L.w) blit(g, ly.L.c, x, 0); if (wx === 'fog' && (i === 1 || i === 2)) fogLayer(g, i === 1 ? 0.5 : 0.28); if (i === 2) drawBoats(g, movers, 2, ly.speed, v, dt); if (i >= 2) drawStreet(g, street, i, ly.speed, v, dt, ts / 1000); });
       if (scene.haze) { g.globalAlpha = scene.haze; g.fillStyle = '#dfe6ea'; g.fillRect(0, 40, W, 80); g.globalAlpha = 1; }
       // overhead line poles and wires, closest layer
       poleOff = (poleOff + 70 * v * dt) % 96;
@@ -3107,6 +3195,7 @@ body.riding #nav{display:none}
       for (const dy of [58, 63]) { g.beginPath(); for (let x = 0; x <= W; x += 2) { const p = ((x + poleOff - 41) % 96 + 96) % 96, s = Math.min(p, 96 - p) / 48; g.lineTo(x, dy + 2.5 * s); } g.stroke(); }
       R(g, 0, 122, W, 10, TOD === 'night' ? '#08091a' : tone('#3a424b')); R(g, 0, 121, W, 1, tone('#5a646e'));
       if (v > 0.2) { g.globalAlpha = 0.22 * v; for (let x = -Math.floor((poleOff * 3) % 23); x < W; x += 23) R(g, x, 125, 9, 1, TOD === 'night' ? '#ffd98a' : '#ffffff'); g.globalAlpha = 1; }
+      if (wx === 'rain' || wx === 'storm') wetGround(g, scene.layers[3], -Math.floor(off[3] * SS) / SS, wx, ts / 1000);
       }
       if (o.city === 'hakuba' || o.city === 'shirakawa') tunnel(g, dt);
       if (st && p > 0) { const e = 1 - Math.pow(1 - p, 3), x = Math.round((1 - e) * (leaving ? -1.15 : 1.15) * W); blit(g, st, x, 0); }
@@ -3131,7 +3220,7 @@ body.riding #nav{display:none}
     if (sc.haze) { g.globalAlpha = sc.haze; g.fillStyle = '#dfe6ea'; g.fillRect(0, 40, W, 80); g.globalAlpha = 1; }
     if (opts.city === 'space') { R(g, 0, 122, W, 10, '#05060e'); R(g, 0, 122, W, 1, '#5ac8ff'); }
     else { const pc = TOD === 'night' ? '#05060f' : tone('#2b3239'); for (let x = 40; x < W; x += 96) { R(g, x, 52, 2, 70, pc); R(g, x - 8, 56, 18, 2, pc); }
-    R(g, 0, 122, W, 10, TOD === 'night' ? '#08091a' : tone('#3a424b')); }
+    R(g, 0, 122, W, 10, TOD === 'night' ? '#08091a' : tone('#3a424b')); if (wx === 'rain' || wx === 'storm') wetGround(g, sc.layers[3], -(Math.floor((opts.at || 0) * sc.layers[3].speed) % sc.layers[3].L.w), wx, 1); }
     if (opts.stop) platform(g, opts.stop, opts.lang, opts.city);
     if (TOD === 'night') { g.globalAlpha = 0.07; g.fillStyle = '#9fb0ff'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
     if (wx !== 'clear') { weatherTint(g, wx); const ps = particles(wx); drawParticles(g, wx, ps, opts.at ? 1 : 0, 0.0001); }
@@ -3140,7 +3229,7 @@ body.riding #nav{display:none}
   // ---------- sound: all generated in code, no audio files
   const Sound = (function () {
     let ac = null, master = null, rumbleGain = null, noiseBuf = null, nextClack = 0, timer = 0, vol = 0.5, on = false, speedFn = () => 0;
-    const samples = {}, pendingB64 = {}; let loopSrc = null, loopGain = null, duckUntil = 0, rainGain = null, rainLevel = 0;
+    const samples = {}, pendingB64 = {}; let loopSrc = null, loopGain = null, duckUntil = 0, rainGain = null, rainLevel = 0, tunnelK = 0;
     function decode(name, b64) {
       try {
         const bin = atob(b64), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
@@ -3196,8 +3285,9 @@ body.riding #nav{display:none}
       if (!ac) return;
       const v = Math.max(0, Math.min(1, speedFn() || 0)), now = ac.currentTime, recorded = !!loopSrc;
       // with the recording: louder and slightly higher as the train speeds up, quiet hum when standing, ducked under the arrival clip
-      if (recorded) { const duck = now < duckUntil ? 0.35 : 1; loopGain.gain.setTargetAtTime((0.18 + 1.1 * v) * duck, now, 0.5); loopSrc.playbackRate.setTargetAtTime(0.82 + 0.18 * v, now, 0.8); }
-      rumbleGain.gain.setTargetAtTime(recorded ? 0 : 0.04 + 0.5 * v, now, 0.4);
+      if (recorded) { const duck = now < duckUntil ? 0.35 : 1; loopGain.gain.setTargetAtTime((0.18 + 1.1 * v) * duck * (1 + 0.9 * tunnelK), now, 0.35); loopSrc.playbackRate.setTargetAtTime(0.82 + 0.18 * v - 0.05 * tunnelK, now, 0.8); }
+      // in a tunnel the low rumble swells too, as the sound bounces back off the walls
+      rumbleGain.gain.setTargetAtTime((recorded ? 0 : 0.04 + 0.5 * v) + 0.45 * tunnelK * v, now, 0.3);
       master.gain.setTargetAtTime(on ? vol * 0.6 : 0, now, 0.15);
       if (on && v > 0.08 && !recorded) {
         if (nextClack < now) nextClack = now + 0.05;
@@ -3255,6 +3345,7 @@ body.riding #nav{display:none}
       setOn(x) { on = !!x; if (on && ac) wake(); },
       setVolume(x) { vol = Math.max(0, Math.min(1, Number(x) || 0)); },
       rain(level) { setRain(level); },
+      tunnel(k) { tunnelK = Math.max(0, Math.min(1, Number(k) || 0)); },
       thunder() { thunder(); },
       doors(style) { if (!ac || !on) return 0; return doors(style); },
       chime(kind) { if (!ac || !on) return; const t = ac.currentTime + 0.05; (TUNES[kind] || TUNES.stop).forEach((f, i) => bell(f, t + i * 0.3, 1.3, 0.42)); },
@@ -3267,7 +3358,7 @@ body.riding #nav{display:none}
           window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); return true;
         } catch (e) { return false; }
       },
-      stop() { clearInterval(timer); timer = 0; if (master && ac) master.gain.setTargetAtTime(0, ac.currentTime, 0.1); try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) { } }
+      stop() { tunnelK = 0; clearInterval(timer); timer = 0; if (master && ac) master.gain.setTargetAtTime(0, ac.currentTime, 0.1); try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) { } }
     };
   })();
   window.TrainScene = { mount, still, timeOfDay, W, H };
@@ -3483,6 +3574,8 @@ body.riding #nav{display:none}
     diagnostics: async () => { const r = await call('diagnostics', {}, true); if (r) openSheet('Diagnostics', '<pre class="pre">' + esc(r.data) + '</pre>'); },
     more: () => { histLimit += 60; render(); },
     review: (d) => { reviewWeek = d.w; render(); },
+    remoteClear: () => call('remoteClear'),
+    openReview: (d) => { reviewWeek = d.w; tab = 'stats'; render(); setTimeout(() => { const el = document.querySelector('.review'); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 60); },
     gradeDay: (d) => gradeDaySheet(d.d),
     subjPeriod: (d) => { subjPeriod = d.p; render(); },
     dismissNote: () => { notes = []; render(); },
@@ -3769,9 +3862,10 @@ body.riding #nav{display:none}
         if (e.target.name === 'subjectId') { skip = 0; fill(true); }
         if (e.target.name === 'dest') $('dcustom').style.display = e.target.value === 'custom' ? 'block' : 'none';
         if (e.target.name === 'len') $('lcustom').style.display = e.target.value === 'custom' ? 'block' : 'none';
+        if (e.target.name === 'lenCustom') { const c = form.querySelector('input[name=len][value=custom]'); if (c && !c.checked) { c.checked = true; } }
         ticket();
       });
-      form.addEventListener('input', ticket);
+      form.addEventListener('input', (e) => { if (e.target.name === 'lenCustom') { const c = form.querySelector('input[name=len][value=custom]'); if (c && !c.checked) c.checked = true; } ticket(); });
       fill(true); ticket();
     } });
   }
@@ -3781,7 +3875,7 @@ body.riding #nav{display:none}
     const t = S.timer; if (!t || t.mode !== 'train' || !t.trip) return;
     const d = t.trip.dest, root = $('ride');
     root.innerHTML = '<div class="lcd"><div><div class="nx" id="rnx"></div><div class="nm"><span class="' + langCls(d.lang) + '" id="rnm"></span><i id="rrd"></i></div></div><div class="mins"><span id="rrl">Arrives</span><b id="rarr"></b></div></div>' +
-      '<div class="win"><canvas id="rcv"></canvas><div class="glare"></div><div class="rsubt" id="rsubt" aria-live="polite"></div></div><div class="sill"></div>' +
+      '<div class="win"><canvas id="rcv"></canvas><div class="glare"></div>' + '<div class="wpane"><div class="blind"><i></i></div><div class="wbar"><b></b></div><div class="seal"></div><div class="refl"></div></div>' + '<div class="rsubt" id="rsubt" aria-live="polite"></div></div><div class="sill"><span class="cup"></span></div>' +
       '<div class="panel"><div class="row end"><div><div class="phase" id="rph"></div><div class="bigt mono" id="rtm"></div></div><div class="rsub" id="rsb"></div></div>' +
       '<div class="track" id="rtr"></div><div class="ends"><span>Desk</span><span class="' + langCls(d.lang) + '">' + esc(d.local) + '</span></div>' +
       '<div class="tasks">' + (t.trip.topic ? '<div class="rtopic">Topic: ' + esc(t.trip.topic.name) + '</div>' : '') + (t.trip.checklist || []).map((x) => '<div>☐ ' + esc(x) + '</div>').join('') + '</div></div>' +
@@ -4110,6 +4204,11 @@ body.riding #nav{display:none}
       '<div class="row small"><b>Level ' + lv.level + '</b><span>' + fmt(lv.into) + ' / ' + fmt(lv.need) + ' XP</span></div>' + bar(lv.pct, false, 'thick xp') + '</section>';
     h += streakCard(sm.streak);
     if (hasTrain()) h += trainCard() + coachCard();
+    { const rt = typeof C.remoteTimer === 'function' ? C.remoteTimer(S) : null;
+      if (rt) { const info = C.timerInfo(rt, Date.now()), d = rt.trip.dest, end = new Date(rt.startedAt + rt.targetMin * 60000);
+        h += '<section class="card"><div class="row"><div><b>🖥️ On the big screen</b><br><small class="muted">' + esc(d.local !== d.name ? d.local + ' ' + d.name : d.name) + (S.remote.subject ? ' · ' + esc(S.remote.subject) : '') + ' · ' + (info.arrived ? 'arrived, scan the code on the computer to log it' : 'arrives ' + end.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })) + '</small></div>' + btn('Clear', 'remoteClear', {}, 'ghost sm') + '</div>' + bar(info.pct, info.arrived) + '</section>'; } }
+    { const wd = new Date().getDay(); if ((wd === 0 || wd === 1) && typeof C.revisionWeek === 'function') { const w = wd === 0 ? C.weekStart(today()) : C.addDays(C.weekStart(today()), -7), v = C.revisionWeek(S, w, today());
+      h += '<section class="card row tap" data-a="openReview" data-w="' + (wd === 0 ? 'this' : 'last') + '"><div><b>📋 Your week in review</b><br><small class="muted">' + (v.plan ? C.fmtMins(v.done) + ' of ' + C.fmtMins(v.plan) + ' planned · ' : '') + v.journeys + ' journeys' + (v.focus ? ' · focus next: ' + esc(v.focus.name) : '') + '</small></div><span class="chev">›</span></section>'; } }
     h += '<div class="sec"><h2>Goals · ' + sm.day.done + '/' + sm.day.total + '</h2>' + btn(esc(C.MODES[sm.day.mode]) + ' ▾', 'dayMode', {}, 'chip') + '</div>';
     h += sm.day.goals.map((g) => goalCard(g, sm.today)).join('') || '<p class="muted card">No goals scheduled today. Enjoy it.</p>';
     const favs = activeActs().filter((a) => a.favourite);
@@ -4278,7 +4377,7 @@ body.riding #nav{display:none}
       '<div class="row small"><span>Study</span><b>' + C.fmtMins(r.study) + ch(r.studyChange) + '</b></div><div class="row small"><span>Exercise</span><b>' + r.exercise.sessions + ' sessions · ' + C.fmtMins(r.exercise.minutes) + (r.exercise.target ? ' / ' + C.fmtMins(r.exercise.target) : '') + '</b></div>' +
       '<div class="row small"><span>Days fully completed</span><b>' + r.goalDays + ' / ' + r.goalNeed + (r.weekComplete ? ' ✓' : '') + '</b></div><div class="row small"><span>Anki</span><b>' + C.fmtMins(r.anki.minutes) + ' / ' + r.anki.target + ' min · ' + r.anki.cards + ' cards</b></div>' +
       (r.areas.length ? '<div class="row small"><span>Strongest area</span><b>' + esc(r.areas[0].area) + ' (' + fmt(r.areas[0].points) + ' P)</b></div>' : '') +
-      (r.attention.length ? '<h4>Worth a look</h4><ul>' + r.attention.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '<p class="good small">Every weekly target met.</p>') + '</section>';
+      (r.attention.length ? '<h4>Worth a look</h4><ul>' + r.attention.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '<p class="good small">Every weekly target met.</p>') + revisionBlock(wk, t) + '</section>';
     if (S.settings.features.recommendations) { const rec = C.recommendations(S, t); if (rec.length) h += '<div class="sec"><h2>Suggestions</h2></div><section class="card"><p class="hint">Based on the last 7 days. Nothing changes unless you edit it yourself.</p><ul>' + rec.map((x) => '<li>' + esc(x.text) + ' <small class="muted">' + esc(x.why) + '</small></li>').join('') + '</ul></section>'; }
     // history
     const q = search.trim().toLowerCase();
@@ -4289,6 +4388,21 @@ body.riding #nav{display:none}
     return h;
   }
 
+  // the revision side of the weekly review
+  function revisionBlock(wk, t) {
+    if (typeof C.revisionWeek !== 'function') return '';
+    const v = C.revisionWeek(S, wk, t), pc = (x) => Math.round(x * 100) + '%';
+    let h = '<h4>Revision</h4>';
+    if (v.plan) h += '<div class="row small"><span>Timetable</span><b>' + C.fmtMins(v.done) + ' / ' + C.fmtMins(v.plan) + (v.done >= v.plan ? ' ✓' : '') + '</b></div>' + bar(v.done / v.plan, v.done >= v.plan);
+    h += '<div class="row small"><span>Journeys</span><b>' + v.journeys + (v.journeys ? ' · ' + v.full + ' full' : '') + '</b></div>';
+    if (v.newPlaces.length) h += '<div class="row small"><span>New stamps</span><b>' + v.newPlaces.map(esc).join(', ') + '</b></div>';
+    if (v.topics.length) h += '<div class="small"><span class="muted">Topics covered:</span> ' + v.topics.slice(0, 8).map((x) => esc(x.subject + ': ' + x.name) + (x.rating === 'hard' ? ' (hard)' : '')).join(' · ') + (v.topics.length > 8 ? ' and ' + (v.topics.length - 8) + ' more' : '') + '</div>';
+    if (v.papers.length) h += '<div class="row small"><span>Past papers</span><b>' + v.papers.map((p) => esc(p.name) + ' ' + pc(p.pct)).join(' · ') + '</b></div>';
+    if (v.hardDue.length) h += '<div class="small"><span class="muted">Coming back next week (marked Hard):</span> ' + v.hardDue.slice(0, 6).map((x) => esc(x.subject + ': ' + x.name)).join(' · ') + '</div>';
+    if (v.focus) h += '<p class="small"><b>Focus next week: ' + esc(v.focus.name) + '</b> · ' + C.fmtMins(Math.max(0, v.focus.gap)) + ' behind its timetable' + (v.behind.length > 1 ? ', then ' + v.behind.slice(1).map((b) => esc(b.name)).join(' and ') : '') + '.</p>';
+    else if (v.plan) h += '<p class="small good">Every subject met its timetable.</p>';
+    return h;
+  }
   function renderSettings() {
     const s = S.settings;
     const row = (label, sub, a, data) => '<div class="item row tap" data-a="' + a + '"' + Object.entries(data || {}).map(([k, v]) => ' data-' + k + '="' + esc(v) + '"').join('') + '><div><b>' + label + '</b>' + (sub ? '<br><small class="muted">' + sub + '</small>' : '') + '</div><span class="chev">›</span></div>';
@@ -4414,7 +4528,7 @@ body.riding #nav{display:none}
   // a journey from the big screen, scanned on this phone: ./?journey=<code>
   function logJourney(notes) {
     const code = qs.get('journey'); if (!code) return;
-    try { const j = JSON.parse(atob(code.replace(/-/g, '+').replace(/_/g, '/'))); const s = JSON.parse(JSON.stringify(state)); const r = C.applyOp(s, 'journeyLog', j, new Date()); write(s); notes.push('🖥️ ' + r.msg); }
+    try { const j = JSON.parse(atob(code.replace(/-/g, '+').replace(/_/g, '/'))); const s = JSON.parse(JSON.stringify(state)); const r = C.applyOp(s, j.t === 'start' ? 'remoteStart' : 'journeyLog', j, new Date()); write(s); notes.push('🖥️ ' + r.msg); }
     catch (e) { notes.push('Big screen code: ' + e.message); }
     history.replaceState(null, '', location.pathname);
   }
