@@ -1942,9 +1942,11 @@ body.riding #nav{display:none}
   const SS = 4;
   // Pixel text: drawn at twice the scenery's detail with hard pixel edges (no smoothing), so signs are
   // readable, Chinese and Japanese included, but still look like part of the pixel art.
+  // T: text pixels per scene pixel; weight: lighter than the heaviest so dense characters do not merge; cut: how much ink a pixel needs
+  const PT = Object.assign({ T: 3, weight: '700', cut: 128, vs: 12 }, (typeof window !== 'undefined' && window.__PT) || {});
   const ptCache = new Map();
   function ptext(g, str, x, y) {
-    str = String(str); const T = 2, m = /(\d+(?:\.\d+)?)px/.exec(g.font), px = m ? +m[1] : 10, font = g.font.replace(/(\d+(?:\.\d+)?)px/, (px * T) + 'px');
+    str = String(str); const T = PT.T, m = /(\d+(?:\.\d+)?)px/.exec(g.font), px = m ? +m[1] : 10, font = g.font.replace(/(\d+(?:\.\d+)?)px/, (px * T) + 'px').replace(/^(800|900|bold) /, /[\u3000-\u9fff\uac00-\ud7af]/.test(str) ? PT.weight + ' ' : '$1 ');
     const col = String(g.fillStyle), key = font + '|' + col + '|' + str;
     let cv = ptCache.get(key);
     if (!cv) {
@@ -1954,7 +1956,7 @@ body.riding #nav{display:none}
       let rgb = [255, 255, 255]; const hm = /^#([0-9a-f]{6})$/i.exec(col), rm = /rgba?\(([^)]+)\)/.exec(col);
       if (hm) rgb = [0, 2, 4].map((i) => parseInt(hm[1].slice(i, i + 2), 16)); else if (rm) rgb = rm[1].split(',').slice(0, 3).map(Number);
       const id = c.getImageData(0, 0, w, h), d = id.data;
-      for (let i = 0; i < d.length; i += 4) { const on = d[i + 3] > 96; d[i] = rgb[0]; d[i + 1] = rgb[1]; d[i + 2] = rgb[2]; d[i + 3] = on ? 255 : 0; }
+      for (let i = 0; i < d.length; i += 4) { const on = d[i + 3] > PT.cut; d[i] = rgb[0]; d[i + 1] = rgb[1]; d[i + 2] = rgb[2]; d[i + 3] = on ? 255 : 0; }
       c.putImageData(id, 0, 0); cv._tw = w - 4; ptCache.set(key, cv); if (ptCache.size > 400) ptCache.delete(ptCache.keys().next().value);
     }
     const al = g.textAlign, bl = g.textBaseline, tw = cv._tw / T;
@@ -2007,11 +2009,11 @@ body.riding #nav{display:none}
     }
   }
   function vsign(g, x, base, text, bg, fg, font) {
-    const n = [...text].length, sh = n * 10 + 3, y = base - sh;
-    if (TOD === 'night') { g.globalAlpha = 0.3; R(g, x - 2, y - 2, 15, sh + 4, bg); g.globalAlpha = 1; }
-    R(g, x, y, 11, sh, bg); R(g, x, y, 11, 1, mix(bg, '#ffffff', 0.35)); R(g, x + 10, y, 1, sh, mix(bg, '#000000', 0.3));
-    g.fillStyle = fg; g.font = '900 10px ' + font; g.textAlign = 'center'; g.textBaseline = 'top';
-    [...text].forEach((ch, i) => ptext(g, ch, x + 5.5, y + 1 + i * 10));
+    const n = [...text].length, cs = PT.vs, sw = cs + 1, sh = n * cs + 3, y = base - sh, sx = x - Math.floor((sw - 11) / 2);
+    if (TOD === 'night') { g.globalAlpha = 0.22; R(g, sx - 2, y - 2, sw + 4, sh + 4, bg); g.globalAlpha = 1; }
+    R(g, sx, y, sw, sh, bg); R(g, sx, y, sw, 1, mix(bg, '#ffffff', 0.35)); R(g, sx + sw - 1, y, 1, sh, mix(bg, '#000000', 0.3));
+    g.fillStyle = fg; g.font = '900 ' + cs + 'px ' + font; g.textAlign = 'center'; g.textBaseline = 'top';
+    [...text].forEach((ch, i) => ptext(g, ch, sx + sw / 2 - 0.5, y + 1 + i * cs));
   }
   function hsign(g, x, y, text, bg, fg) {
     g.font = '800 8px -apple-system, Inter, Helvetica, sans-serif'; const w = Math.ceil(g.measureText(text).width) + 6;
