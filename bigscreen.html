@@ -9,7 +9,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
 .lcd{display:flex;justify-content:space-between;align-items:center;background:#05070a;border-radius:16px;padding:12px 20px;font-family:ui-monospace,Menlo,Consolas,monospace}
 .lcd .nx{color:#ffb84a;font-weight:700}.lcd .nm span{font-size:30px;font-weight:800;color:#fff;margin-right:10px}.lcd .nm i{color:#9aa8b8;font-style:normal}.lcd .mins{text-align:right}.lcd .mins span{display:block;color:#9aa8b8;font-size:13px}.lcd .mins b{font-size:28px}
 .win{position:relative;flex:1;min-height:0;border-radius:26px;padding:12px;background:linear-gradient(#d9dde2,#9aa2ac);display:flex;align-items:center;justify-content:center}
-.win canvas{width:100%;height:100%;object-fit:contain;image-rendering:pixelated;border-radius:16px;background:#000}
+.win canvas{width:100%;height:100%;object-fit:cover;image-rendering:pixelated;border-radius:16px;background:#000}
 .tap{position:absolute;top:24px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.6);padding:8px 14px;border-radius:999px;font-size:14px}
 .subt{position:absolute;left:8%;right:8%;bottom:34px;padding:12px 18px;border-radius:16px;background:rgba(8,10,18,.74);text-align:center;opacity:0;transition:opacity .4s;pointer-events:none}.subt.on{opacity:1}
 .subt .s-main{font-size:34px;font-weight:700;line-height:1.75}.subt.zh .s-main{line-height:1.35}.subt rt{font-size:.5em;color:#cfe4ff}.subt .s-py{font-size:24px;color:#cfe4ff}.subt .s-en{font-size:20px;color:rgba(255,255,255,.85)}
@@ -2788,7 +2788,10 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
     if (W === 192) return stationCanvas(stop, lang, r, city);
     const keep = W; W = 192; let base; try { base = stationCanvas(stop, lang, r, city); } finally { W = keep; }
     const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
-    const dx = Math.floor((W - 192) / 2); g.drawImage(base, dx, 0); g.drawImage(base, 192 - dx, 0, dx, H, 0, 0, dx, H); g.drawImage(base, 0, 0, W - 192 - dx, H, dx + 192, 0, W - 192 - dx, H);
+    // the station sits in the middle; the extra width either side is plain platform (no second sign)
+    const dx = Math.floor((W - 192) / 2); g.drawImage(base, dx, 0);
+    for (let x = dx + 192; x < W; x += 46) g.drawImage(base, 0, 0, 46, H, x, 0, 46, H);
+    for (let x = dx - 46; x > -46; x -= 46) g.drawImage(base, 146, 0, 46, H, x, 0, 46, H);
     return c;
   }
   function platform(g, stop, lang, city) { g.drawImage(stationAt(stop, lang, rng(9), city), 0, 0); }
@@ -2839,7 +2842,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       g.globalAlpha = 0.5; R(g, b.x + (b.vx > 0 ? -4 : 12), b.y + 2, 4, 1, '#ffffff'); g.globalAlpha = 1; }
   }
   function mount(canvas, opts) {
-    W = opts && opts.wide ? (typeof opts.wide === 'number' ? Math.max(192, Math.min(340, Math.round(opts.wide))) : 236) : 192;
+    W = opts && opts.wide ? (typeof opts.wide === 'number' ? Math.max(192, Math.min(520, Math.round(opts.wide))) : 236) : 192;
     canvas.width = W; canvas.height = H;
     const g = canvas.getContext('2d'); g.imageSmoothingEnabled = false;
     let o = Object.assign({ city: 'london', moving: true, stop: null, lang: 'en', seed: 7, weather: 'clear' }, opts), scene = null, key = '', off = [0, 0, 0, 0, 0], v = 0, poleOff = 0, last = 0, raf = 0, dead = false;
@@ -2886,7 +2889,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       const wx = o.city === 'space' ? 'clear' : (o.weather || 'clear');
       if (wx !== 'storm' && wx !== 'fog') drawSkyMovers(g, movers, v, dt); else if (movers.ufo) drawSkyMovers(g, movers, v, dt);
       drawBoats(g, movers, -1, 0, v, dt);
-      scene.layers.forEach((ly, i) => { off[i] = (off[i] + ly.speed * v * dt) % ly.L.w; const x = -Math.floor(off[i]); g.drawImage(ly.L.c, x, 0); if (x + ly.L.w < W) g.drawImage(ly.L.c, x + ly.L.w, 0); if (wx === 'fog' && (i === 1 || i === 2)) fogLayer(g, i === 1 ? 0.5 : 0.28); if (i === 2) drawBoats(g, movers, 2, ly.speed, v, dt); });
+      scene.layers.forEach((ly, i) => { off[i] = (off[i] + ly.speed * v * dt) % ly.L.w; for (let x = -Math.floor(off[i]); x < W; x += ly.L.w) g.drawImage(ly.L.c, x, 0); if (wx === 'fog' && (i === 1 || i === 2)) fogLayer(g, i === 1 ? 0.5 : 0.28); if (i === 2) drawBoats(g, movers, 2, ly.speed, v, dt); });
       if (scene.haze) { g.globalAlpha = scene.haze; g.fillStyle = '#dfe6ea'; g.fillRect(0, 40, W, 80); g.globalAlpha = 1; }
       // overhead line poles and wires, closest layer
       poleOff = (poleOff + 70 * v * dt) % 96;
@@ -2915,13 +2918,13 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
   }
   // one still frame, for tests and previews
   function still(canvas, opts) {
-    W = opts && opts.wide ? (typeof opts.wide === 'number' ? Math.max(192, Math.min(340, Math.round(opts.wide))) : 236) : 192;
+    W = opts && opts.wide ? (typeof opts.wide === 'number' ? Math.max(192, Math.min(520, Math.round(opts.wide))) : 236) : 192;
     canvas.width = W; canvas.height = H; const g = canvas.getContext('2d'); g.imageSmoothingEnabled = false;
     TOD = opts.city === 'space' ? 'day' : (opts.tod || timeOfDay()); const sc = build(opts.city, opts.seed || 7); const wx = opts.city === 'space' ? 'clear' : (opts.weather || 'clear');
-    g.drawImage(sc.st.c, 0, 0); sc.layers.forEach((ly, i) => { g.drawImage(ly.L.c, -Math.floor((opts.at || 0) * ly.speed) % ly.L.w, 0); if (wx === 'fog' && (i === 1 || i === 2)) fogLayer(g, i === 1 ? 0.5 : 0.28); });
+    g.drawImage(sc.st.c, 0, 0); sc.layers.forEach((ly, i) => { for (let x = -(Math.floor((opts.at || 0) * ly.speed) % ly.L.w); x < W; x += ly.L.w) g.drawImage(ly.L.c, x, 0); if (wx === 'fog' && (i === 1 || i === 2)) fogLayer(g, i === 1 ? 0.5 : 0.28); });
     if (sc.haze) { g.globalAlpha = sc.haze; g.fillStyle = '#dfe6ea'; g.fillRect(0, 40, W, 80); g.globalAlpha = 1; }
     if (opts.city === 'space') { R(g, 0, 122, W, 10, '#05060e'); R(g, 0, 122, W, 1, '#5ac8ff'); }
-    else { const pc = TOD === 'night' ? '#05060f' : tone('#2b3239'); for (const x of [40, 136]) { R(g, x, 52, 2, 70, pc); R(g, x - 8, 56, 18, 2, pc); }
+    else { const pc = TOD === 'night' ? '#05060f' : tone('#2b3239'); for (let x = 40; x < W; x += 96) { R(g, x, 52, 2, 70, pc); R(g, x - 8, 56, 18, 2, pc); }
     R(g, 0, 122, W, 10, TOD === 'night' ? '#08091a' : tone('#3a424b')); }
     if (opts.stop) platform(g, opts.stop, opts.lang, opts.city);
     if (TOD === 'night') { g.globalAlpha = 0.07; g.fillStyle = '#9fb0ff'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
@@ -3220,7 +3223,7 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
     };
     const info0 = C.timerInfo(timerOf(), Date.now());
     // the window is as wide as the screen allows, so there are no black bars on a wide monitor
-    const widthFor = () => { const w = $('cv').parentElement, r = w.getBoundingClientRect(); return Math.round(132 * Math.max(1.4, (r.width - 24) / Math.max(1, r.height - 24))); };
+    const widthFor = () => { const w = $('cv').parentElement, r = w.getBoundingClientRect(); return Math.round(132 * Math.max(1.4, (r.width - 24) / Math.max(1, r.height - 24))) + 1; };
     const opts = { city: d.key, lang: d.lang, weather: J.weather, stop: stopFor(info0), moving: false, wide: widthFor(), seed: J.id.split('').reduce((a, c) => a + c.charCodeAt(0), 7) };
     scene = window.TrainScene.mount($('cv'), opts);
     let rz = 0; window.onresize = () => { clearTimeout(rz); rz = setTimeout(() => { if (!scene || !$('cv')) return; const w = widthFor(); if (Math.abs(w - opts.wide) < 6) return; scene.destroy(); opts.wide = w; opts.stop = stopFor(C.timerInfo(timerOf(), Date.now())); scene = window.TrainScene.mount($('cv'), opts); lastActs = ''; }, 300); };
