@@ -1,5 +1,11 @@
 # Achievement
 
+**Main link: https://xnobibro.github.io/Achievement/**
+
+- On a phone with no data yet, it asks whether to set up Achievement on that device or open the big screen.
+- **Big screen** (a computer or second monitor): https://xnobibro.github.io/Achievement/bigscreen.html. Ride there, then scan the QR code at the end with your phone to log the journey.
+- Scanning that code opens https://xnobibro.github.io/Achievement/log.html, which hands the journey to Achievement on iPhone or to this web app.
+
 Points for studying and good habits, study train journeys around the world, and rewards you choose.
 Works in Chrome on Android (and other phone browsers).
 

@@ -1802,7 +1802,35 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
   };
   const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
   function rng(seed) { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return ((x >>> 0) % 100000) / 100000; }; }
-  function layer(w) { const c = document.createElement('canvas'); c.width = w; c.height = H; const g = c.getContext('2d'); g.imageSmoothingEnabled = false; return { c, g, w }; }
+  // Every canvas is drawn at SS times the detail and scaled back down, so the pixel-art blocks stay the same
+  // size but text on signs is sharp. Coordinates everywhere stay in scene units (192 or more by 132).
+  const SS = 4;
+  // Pixel text: drawn at twice the scenery's detail with hard pixel edges (no smoothing), so signs are
+  // readable, Chinese and Japanese included, but still look like part of the pixel art.
+  const ptCache = new Map();
+  function ptext(g, str, x, y) {
+    str = String(str); const T = 2, m = /(\d+(?:\.\d+)?)px/.exec(g.font), px = m ? +m[1] : 10, font = g.font.replace(/(\d+(?:\.\d+)?)px/, (px * T) + 'px');
+    const col = String(g.fillStyle), key = font + '|' + col + '|' + str;
+    let cv = ptCache.get(key);
+    if (!cv) {
+      cv = document.createElement('canvas'); const c = cv.getContext('2d'); c.font = font;
+      const w = Math.ceil(c.measureText(str).width) + 4, h = Math.ceil(px * T * 1.35) + 4; cv.width = w; cv.height = h;
+      c.font = font; c.fillStyle = '#ffffff'; c.textBaseline = 'top'; c.fillText(str, 2, 2);
+      let rgb = [255, 255, 255]; const hm = /^#([0-9a-f]{6})$/i.exec(col), rm = /rgba?\(([^)]+)\)/.exec(col);
+      if (hm) rgb = [0, 2, 4].map((i) => parseInt(hm[1].slice(i, i + 2), 16)); else if (rm) rgb = rm[1].split(',').slice(0, 3).map(Number);
+      const id = c.getImageData(0, 0, w, h), d = id.data;
+      for (let i = 0; i < d.length; i += 4) { const on = d[i + 3] > 96; d[i] = rgb[0]; d[i + 1] = rgb[1]; d[i + 2] = rgb[2]; d[i + 3] = on ? 255 : 0; }
+      c.putImageData(id, 0, 0); cv._tw = w - 4; ptCache.set(key, cv); if (ptCache.size > 400) ptCache.delete(ptCache.keys().next().value);
+    }
+    const al = g.textAlign, bl = g.textBaseline, tw = cv._tw / T;
+    let dx = x - 2 / T; if (al === 'center') dx -= tw / 2; else if (al === 'right' || al === 'end') dx -= tw;
+    let dy = y - 2 / T; if (bl === 'middle') dy -= px * 0.6; else if (bl === 'alphabetic' || bl === 'bottom') dy -= px * 1.05;
+    const sm = g.imageSmoothingEnabled; g.imageSmoothingEnabled = false; g.drawImage(cv, dx, dy, cv.width / T, cv.height / T); g.imageSmoothingEnabled = sm;
+  }
+  function canvasOf(w, h) { const c = document.createElement('canvas'); c.width = w * SS; c.height = h * SS; const g = c.getContext('2d'); g.setTransform(SS, 0, 0, SS, 0, 0); g.imageSmoothingEnabled = false; return { c, g }; }
+  const blit = (g, img, dx, dy) => g.drawImage(img, dx, dy, img.width / SS, img.height / SS);
+  const blitPart = (g, img, sx, sy, sw, sh, dx, dy) => g.drawImage(img, sx * SS, sy * SS, sw * SS, sh * SS, dx, dy, sw, sh);
+  function layer(w) { const { c, g } = canvasOf(w, H); return { c, g, w }; }
   const R = (g, x, y, w, h, col) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h))); };
   const P = (g, x, y, col) => R(g, x, y, 1, 1, col);
   const lit = () => (TOD === 'night' ? '#ffd98a' : TOD === 'sunset' ? '#ffd0a0' : '#e8f2fb');
@@ -1848,13 +1876,13 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
     if (TOD === 'night') { g.globalAlpha = 0.3; R(g, x - 2, y - 2, 15, sh + 4, bg); g.globalAlpha = 1; }
     R(g, x, y, 11, sh, bg); R(g, x, y, 11, 1, mix(bg, '#ffffff', 0.35)); R(g, x + 10, y, 1, sh, mix(bg, '#000000', 0.3));
     g.fillStyle = fg; g.font = '900 10px ' + font; g.textAlign = 'center'; g.textBaseline = 'top';
-    [...text].forEach((ch, i) => g.fillText(ch, x + 5.5, y + 1 + i * 10));
+    [...text].forEach((ch, i) => ptext(g, ch, x + 5.5, y + 1 + i * 10));
   }
   function hsign(g, x, y, text, bg, fg) {
     g.font = '800 8px -apple-system, Inter, Helvetica, sans-serif'; const w = Math.ceil(g.measureText(text).width) + 6;
     if (TOD === 'night') { g.globalAlpha = 0.3; R(g, x - 2, y - 2, w + 4, 14, bg); g.globalAlpha = 1; }
     R(g, x, y, w, 10, bg); R(g, x, y + 9, w, 1, mix(bg, '#000000', 0.3));
-    g.fillStyle = fg; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(text, x + 3, y + 1);
+    g.fillStyle = fg; g.textAlign = 'left'; g.textBaseline = 'top'; ptext(g, text, x + 3, y + 1);
     return w;
   }
   function shopfronts(L, r, base, cols, signs, font, vertical) {
@@ -1873,7 +1901,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       x += w + 2;
     }
   }
-  const JA = '"Hiragino Sans","Noto Sans CJK JP",sans-serif', ZH = '"PingFang SC","Noto Sans CJK SC",sans-serif', KO = '"Apple SD Gothic Neo","Noto Sans CJK KR","Noto Sans KR",sans-serif';
+  const JA = '"Hiragino Sans","Yu Gothic UI","Yu Gothic","Meiryo","Noto Sans CJK JP","Noto Sans JP",sans-serif', ZH = '"PingFang SC","PingFang TC","Microsoft YaHei","Microsoft JhengHei","Noto Sans CJK SC","Noto Sans SC",sans-serif', KO = '"Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR","Noto Sans KR",sans-serif';
 
   // ---------- landmarks
   function tokyoTower(g, cx, top, base) {
@@ -2381,7 +2409,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
     while (x < L.w) { const w = 24 + Math.floor(r() * 8), h = 36 + Math.floor(r() * 18), top = base - h, c = tone(['#f0eee8', '#e8ecee', '#ecebe0'][Math.floor(r() * 3)]);
       R(L.g, x, top, w, H - top, c); R(L.g, x + w - 2, top, 2, h, mix(c, '#000000', 0.15));
       for (let yy = top + 6; yy < base - 2; yy += 3) for (let xx = x + 2; xx < x + w - 3; xx += 3) R(L.g, xx, yy, 2, 1, r() < litP(r) ? lit() : unlit(c));
-      L.g.fillStyle = TOD === 'night' ? '#9aa8c8' : tone('#3a5a8a'); L.g.font = '800 6px -apple-system, Inter, sans-serif'; L.g.textAlign = 'center'; L.g.textBaseline = 'top'; L.g.fillText(String(101 + Math.floor(r() * 12)), x + w / 2, top + 1);
+      L.g.fillStyle = TOD === 'night' ? '#9aa8c8' : tone('#3a5a8a'); L.g.font = '800 6px -apple-system, Inter, sans-serif'; L.g.textAlign = 'center'; L.g.textBaseline = 'top'; ptext(L.g, String(101 + Math.floor(r() * 12)), x + w / 2, top + 1);
       x += w + 6 + Math.floor(r() * 10); }
   }
   function palaceRoof(g, cx, base) {
@@ -2406,7 +2434,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
   function bigSign(g, x, y, text, bg, fg, font) {
     g.font = '900 9px ' + font; const w = Math.ceil(g.measureText(text).width) + 10;
     if (TOD === 'night') { g.globalAlpha = 0.35; R(g, x - 3, y - 3, w + 6, 18, bg); g.globalAlpha = 1; }
-    R(g, x, y, w, 12, bg); R(g, x, y, w, 1, mix(bg, '#ffffff', 0.4)); g.fillStyle = fg; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(text, x + 5, y + 1.5); return w;
+    R(g, x, y, w, 12, bg); R(g, x, y, w, 1, mix(bg, '#ffffff', 0.4)); g.fillStyle = fg; g.textAlign = 'left'; g.textBaseline = 'top'; ptext(g, text, x + 5, y + 1.5); return w;
   }
   function octopusSign(g, x, y) { const c = tone('#e8502a'); R(g, x, y, 14, 9, c); R(g, x + 2, y - 2, 10, 2, c); R(g, x + 3, y + 3, 2, 2, tone('#ffffff')); R(g, x + 9, y + 3, 2, 2, tone('#ffffff')); for (let i = 0; i < 4; i++) R(g, x + 1 + i * 3, y + 9, 2, 4 + (i % 2), c); }
   // ---------- Hong Kong
@@ -2468,7 +2496,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
   function solarPanel(g, x, y) { for (let i = 0; i < 4; i++) { R(g, x + i * 9, y, 8, 14, '#1f3a8a'); for (let yy = y + 3; yy < y + 14; yy += 3) R(g, x + i * 9, yy, 8, 1, '#3a5ac8'); } R(g, x - 6, y + 6, 6, 2, '#9aa4b4'); }
   // ---------- polish: Seoul, Chongqing, Abuja, Beijing
   function bukhansan(g) { for (let x = 0; x < W; x++) { const y = Math.round(Math.min(46 + Math.abs(x - 40) * 0.7, 54 + Math.abs(x - 120) * 0.55, 60 + Math.abs(x - 200) * 0.6) + Math.sin(x / 5) * 1.5); for (let yy = y; yy < H; yy++) P(g, x, yy, yy - y < 5 && (x + yy) % 3 ? tone('#a8aca8') : tone(((x * 5 + yy) % 9 < 2) ? '#5a6e5a' : '#667a66')); } }
-  function aptCluster(g, x0, base, n, r) { for (let i = 0; i < n; i++) { const w = 14 + Math.floor(r() * 4), h = 22 + Math.floor(r() * 12), x = x0 + i * (w + 3), c = tone(['#f0eee8', '#e8ecee', '#ecebe0'][i % 3]); R(g, x, base - h, w, h, c); R(g, x + w - 1, base - h, 1, h, mix(c, '#000000', 0.15)); for (let yy = base - h + 5; yy < base - 2; yy += 3) for (let xx = x + 2; xx < x + w - 2; xx += 3) R(g, xx, yy, 2, 1, r() < litP(r) ? lit() : unlit(c)); g.fillStyle = TOD === 'night' ? '#9aa8c8' : tone('#3a5a8a'); g.font = '800 5px -apple-system, Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText(String(101 + i), x + w / 2, base - h + 1); } }
+  function aptCluster(g, x0, base, n, r) { for (let i = 0; i < n; i++) { const w = 14 + Math.floor(r() * 4), h = 22 + Math.floor(r() * 12), x = x0 + i * (w + 3), c = tone(['#f0eee8', '#e8ecee', '#ecebe0'][i % 3]); R(g, x, base - h, w, h, c); R(g, x + w - 1, base - h, 1, h, mix(c, '#000000', 0.15)); for (let yy = base - h + 5; yy < base - 2; yy += 3) for (let xx = x + 2; xx < x + w - 2; xx += 3) R(g, xx, yy, 2, 1, r() < litP(r) ? lit() : unlit(c)); g.fillStyle = TOD === 'night' ? '#9aa8c8' : tone('#3a5a8a'); g.font = '800 5px -apple-system, Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top'; ptext(g, String(101 + i), x + w / 2, base - h + 1); } }
   function hanBridge(L, y) { const c = tone('#9aa4ae'); R(L.g, 0, y, L.w, 2, c); for (let x = 0; x < L.w; x += 22) { R(L.g, x, y + 2, 2, 7, mix(c, '#000000', 0.2)); for (let i = 0; i < 11; i++) P(L.g, x + i * 2, y - Math.round(Math.sin(i / 10 * Math.PI) * 4), c); } if (TOD === 'night') for (let x = 0; x < L.w; x += 2) P(L.g, x, y + 1, ['#ff5aa0', '#5ac8ff', '#ffd98a'][(x >> 3) % 3]); }
   function parkStretch(L, x0, w) { L.g.clearRect(x0, 0, w, 117); R(L.g, x0, 112, w, 10, tone('#6aa04a')); R(L.g, x0, 118, w, 2, tone('#c8b890')); for (let x = x0 + 8; x < x0 + w - 6; x += 22) tree(L.g, x, 114, 12 + (x % 5), '#4a8a3e'); R(L.g, x0 + w / 2, 113, 6, 2, tone('#3a6ad8')); P(L.g, x0 + w / 2 + 1, 115, tone('#1a1a1a')); P(L.g, x0 + w / 2 + 5, 115, tone('#1a1a1a')); }
   function archBridge(g, x0, x1, deck) { const c = tone('#d8502a'), w = x1 - x0; R(g, x0, deck, w, 2, c); for (let i = 0; i <= w; i++) { const y = deck - Math.round(Math.sin(i / w * Math.PI) * 22); P(g, x0 + i, y, c); P(g, x0 + i, y + 1, c); if (i % 8 === 0) R(g, x0 + i, y, 1, deck - y, mix(c, '#000000', 0.15)); } if (TOD === 'night') for (let i = 0; i <= w; i += 3) P(g, x0 + i, deck - Math.round(Math.sin(i / w * Math.PI) * 22) - 1, '#ffd98a'); }
@@ -2658,7 +2686,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       R(near.g, 0, 116, near.w, H, tone('#6aa84a')); for (let x = 0; x < near.w; x += 2) P(near.g, x, 116 + (x % 3), tone('#5a9a3e'));
       for (let x = 0; x < near.w; x += 30) tree(near.g, x + (x % 13), 117, 12 + (x % 9), '#3f8a3a');
       for (let x0 = 300; x0 < near.w; x0 += 384) { near.g.clearRect(x0, 0, 120, 122); R(near.g, x0, 116, 120, 1, tone('#c8ccd0')); for (let x = x0; x < x0 + 120; x += 6) R(near.g, x, 110, 1, 7, tone('#d8dce0')); R(near.g, x0, 110, 120, 1, tone('#d8dce0')); }
-      for (let x = 150; x < near.w; x += 384) { R(near.g, x, 96, 1, 20, tone('#e8e8e8')); R(near.g, x - 4, 90, 10, 7, tone('#ffffff')); R(near.g, x - 4, 90, 10, 1, tone('#2a2a2a')); near.g.fillStyle = '#1a1a1a'; near.g.font = '800 6px -apple-system, Inter, sans-serif'; near.g.textAlign = 'center'; near.g.textBaseline = 'top'; near.g.fillText('50', x + 1, 90.5); }
+      for (let x = 150; x < near.w; x += 384) { R(near.g, x, 96, 1, 20, tone('#e8e8e8')); R(near.g, x - 4, 90, 10, 7, tone('#ffffff')); R(near.g, x - 4, 90, 10, 1, tone('#2a2a2a')); near.g.fillStyle = '#1a1a1a'; near.g.font = '800 6px -apple-system, Inter, sans-serif'; near.g.textAlign = 'center'; near.g.textBaseline = 'top'; ptext(near.g, '50', x + 1, 90.5); }
     } else if (city === 'ypres') {
       // flat Flanders: poplar lines, fields with poppies, a war cemetery, the old town's towers and the Menin Gate
       R(st.g, 0, 100, W, H - 100, tone('#7aa84e'));
@@ -2766,7 +2794,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
   function stationCanvas(stop, lang, r, city) {
     if (lang !== 'ja' && lang !== 'zh') lang = 'en'; // French, Spanish and English places share the Latin-script station
     const sty = STY[city] || (lang === 'en' ? STY.london : null);
-    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+    const { c, g } = canvasOf(W, H);
     const night = TOD === 'night', font = lang === 'ja' ? JA : lang === 'zh' ? ZH : '-apple-system, Inter, Helvetica, sans-serif';
     const wall = tone(sty ? sty.wall : lang === 'zh' ? '#d8dde2' : '#e4e6e2'), ceil = tone(sty ? sty.ceil : '#9aa2aa');
     // back wall with tiles or bricks
@@ -2793,7 +2821,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       R(g, 150, 70, 20, 34, tone('#d8322a')); R(g, 152, 72, 16, 18, night ? '#fff6e0' : tone('#f0f4f8'));
       for (let y = 74; y < 89; y += 5) for (let x = 153; x < 167; x += 4) R(g, x, y, 3, 3, tone(['#2f7fd8', '#f2c94c', '#3aa86a', '#e0602a'][(x + y) % 4]));
       R(g, 154, 94, 12, 3, tone('#2a2a2a'));
-      R(g, 22, 26, 22, 10, tone('#1f2a36')); g.fillStyle = '#ffffff'; g.font = '800 7px ' + JA; g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText('1番線', 33, 27.5);
+      R(g, 22, 26, 22, 10, tone('#1f2a36')); g.fillStyle = '#ffffff'; g.font = '800 7px ' + JA; g.textAlign = 'center'; g.textBaseline = 'top'; ptext(g, '1番線', 33, 27.5);
     } else if (lang === 'zh') {
       // platform screen doors with green lights
       for (let x = 0; x < W; x += 48) { R(g, x + 2, 34, 44, 74, 'rgba(200,225,240,0.28)'); R(g, x + 2, 34, 44, 2, tone('#8a949d')); R(g, x + 23, 36, 2, 72, tone('#8a949d')); R(g, x + 21, 30, 6, 3, night ? '#5fff9a' : tone('#3aa86a')); }
@@ -2819,23 +2847,23 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
     if (night) { g.globalAlpha = 0.18; R(g, sx - 3, sy - 3, sw + 6, sh + 6, '#ffffff'); g.globalAlpha = 1; }
     g.textAlign = 'center'; g.textBaseline = 'top';
     const big = stop[0], small = stop[1] ? stop[1] + (stop[2] && stop[2] !== stop[0] ? ' · ' + stop[2] : '') : (stop[2] && stop[2] !== stop[0] ? stop[2] : '');
-    g.fillStyle = lang === 'en' ? '#ffffff' : '#16202a'; g.font = '900 ' + (big.length > 9 ? 9 : big.length > 5 ? 11 : 14) + 'px ' + font; g.fillText(big, sx + sw / 2, sy + (lang === 'en' ? 6 : 3));
-    g.fillStyle = lang === 'en' ? '#c8d2f0' : '#4b5763'; g.font = '700 6px ' + font; let line = small; if (g.measureText(line).width > sw - 6) line = stop[1] || stop[2] || ''; if (lang !== 'en') g.fillText(line, sx + sw / 2, sy + 18);
-    if (lang !== 'en' && stop.label) { g.fillStyle = '#ffffff'; g.font = '800 6px -apple-system, Inter, sans-serif'; g.fillText(stop.label, sx + sw / 2, sy + sh - 8); }
-    if (lang === 'en' && stop.label) { g.fillStyle = '#c8d2f0'; g.font = '700 6px -apple-system, Inter, sans-serif'; g.fillText(stop.label, sx + sw / 2, sy + 21); }
+    g.fillStyle = lang === 'en' ? '#ffffff' : '#16202a'; g.font = '900 ' + (big.length > 9 ? 9 : big.length > 5 ? 11 : 14) + 'px ' + font; ptext(g, big, sx + sw / 2, sy + (lang === 'en' ? 6 : 3));
+    g.fillStyle = lang === 'en' ? '#c8d2f0' : '#4b5763'; g.font = '700 6px ' + font; let line = small; if (g.measureText(line).width > sw - 6) line = stop[1] || stop[2] || ''; if (lang !== 'en') ptext(g, line, sx + sw / 2, sy + 18);
+    if (lang !== 'en' && stop.label) { g.fillStyle = '#ffffff'; g.font = '800 6px -apple-system, Inter, sans-serif'; ptext(g, stop.label, sx + sw / 2, sy + sh - 8); }
+    if (lang === 'en' && stop.label) { g.fillStyle = '#c8d2f0'; g.font = '700 6px -apple-system, Inter, sans-serif'; ptext(g, stop.label, sx + sw / 2, sy + 21); }
     return c;
   }
   function stationAt(stop, lang, r, city) {
     if (W === 192) return stationCanvas(stop, lang, r, city);
     const keep = W; W = 192; let base; try { base = stationCanvas(stop, lang, r, city); } finally { W = keep; }
-    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+    const { c, g } = canvasOf(W, H);
     // the station sits in the middle; the extra width either side is plain platform (no second sign)
-    const dx = Math.floor((W - 192) / 2); g.drawImage(base, dx, 0);
-    for (let x = dx + 192; x < W; x += 46) g.drawImage(base, 0, 0, 46, H, x, 0, 46, H);
-    for (let x = dx - 46; x > -46; x -= 46) g.drawImage(base, 146, 0, 46, H, x, 0, 46, H);
+    const dx = Math.floor((W - 192) / 2); blit(g, base, dx, 0);
+    for (let x = dx + 192; x < W; x += 46) blitPart(g, base, 0, 0, 46, H, x, 0);
+    for (let x = dx - 46; x > -46; x -= 46) blitPart(g, base, 146, 0, 46, H, x, 0);
     return c;
   }
-  function platform(g, stop, lang, city) { g.drawImage(stationAt(stop, lang, rng(9), city), 0, 0); }
+  function platform(g, stop, lang, city) { blit(g, stationAt(stop, lang, rng(9), city), 0, 0); }
 
 
   // ---------- weather on the window: rain streaks that run sideways at speed and straight down when stopped,
@@ -2884,8 +2912,8 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
   }
   function mount(canvas, opts) {
     W = opts && opts.wide ? (typeof opts.wide === 'number' ? Math.max(192, Math.min(520, Math.round(opts.wide))) : 236) : 192;
-    canvas.width = W; canvas.height = H;
-    const g = canvas.getContext('2d'); g.imageSmoothingEnabled = false;
+    canvas.width = W * SS; canvas.height = H * SS;
+    const g = canvas.getContext('2d'); g.setTransform(SS, 0, 0, SS, 0, 0); g.imageSmoothingEnabled = false;
     let o = Object.assign({ city: 'london', moving: true, stop: null, lang: 'en', seed: 7, weather: 'clear' }, opts), scene = null, key = '', off = [0, 0, 0, 0, 0], v = 0, poleOff = 0, last = 0, raf = 0, dead = false;
     // station: p = 0 (away) to 1 (alongside). Comes in from the right, leaves to the left.
     let st = null, stKey = '', p = 0, leaving = false;
@@ -2926,11 +2954,11 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
         if (k !== stKey) { if (!st || leaving || p < 0.05) { st = stationAt(o.stop, o.lang, rng(9), o.city); stKey = k; if (p < 0.05) { p = 0; leaving = false; } } }
         if (!leaving) p = Math.min(1, p + dt / 7);
       } else if (st && p > 0) { leaving = true; p = Math.max(0, p - dt / 9); if (p <= 0) { st = null; stKey = ''; leaving = false; } }
-      g.drawImage(scene.st.c, 0, 0);
+      blit(g, scene.st.c, 0, 0);
       const wx = o.city === 'space' ? 'clear' : (o.weather || 'clear');
       if (wx !== 'storm' && wx !== 'fog') drawSkyMovers(g, movers, v, dt); else if (movers.ufo) drawSkyMovers(g, movers, v, dt);
       drawBoats(g, movers, -1, 0, v, dt);
-      scene.layers.forEach((ly, i) => { off[i] = (off[i] + ly.speed * v * dt) % ly.L.w; for (let x = -Math.floor(off[i]); x < W; x += ly.L.w) g.drawImage(ly.L.c, x, 0); if (wx === 'fog' && (i === 1 || i === 2)) fogLayer(g, i === 1 ? 0.5 : 0.28); if (i === 2) drawBoats(g, movers, 2, ly.speed, v, dt); });
+      scene.layers.forEach((ly, i) => { off[i] = (off[i] + ly.speed * v * dt) % ly.L.w; for (let x = -Math.floor(off[i] * SS) / SS; x < W; x += ly.L.w) blit(g, ly.L.c, x, 0); if (wx === 'fog' && (i === 1 || i === 2)) fogLayer(g, i === 1 ? 0.5 : 0.28); if (i === 2) drawBoats(g, movers, 2, ly.speed, v, dt); });
       if (scene.haze) { g.globalAlpha = scene.haze; g.fillStyle = '#dfe6ea'; g.fillRect(0, 40, W, 80); g.globalAlpha = 1; }
       // overhead line poles and wires, closest layer
       poleOff = (poleOff + 70 * v * dt) % 96;
@@ -2944,7 +2972,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       if (v > 0.2) { g.globalAlpha = 0.22 * v; for (let x = -Math.floor((poleOff * 3) % 23); x < W; x += 23) R(g, x, 125, 9, 1, TOD === 'night' ? '#ffd98a' : '#ffffff'); g.globalAlpha = 1; }
       }
       if (o.city === 'hakuba' || o.city === 'shirakawa') tunnel(g, dt);
-      if (st && p > 0) { const e = 1 - Math.pow(1 - p, 3), x = Math.round((1 - e) * (leaving ? -1.15 : 1.15) * W); g.drawImage(st, x, 0); }
+      if (st && p > 0) { const e = 1 - Math.pow(1 - p, 3), x = Math.round((1 - e) * (leaving ? -1.15 : 1.15) * W); blit(g, st, x, 0); }
       if (TOD === 'night') { g.globalAlpha = 0.07; g.fillStyle = '#9fb0ff'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
       if (wx !== 'clear') {
         weatherTint(g, wx);
@@ -2960,9 +2988,9 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
   // one still frame, for tests and previews
   function still(canvas, opts) {
     W = opts && opts.wide ? (typeof opts.wide === 'number' ? Math.max(192, Math.min(520, Math.round(opts.wide))) : 236) : 192;
-    canvas.width = W; canvas.height = H; const g = canvas.getContext('2d'); g.imageSmoothingEnabled = false;
+    canvas.width = W * SS; canvas.height = H * SS; const g = canvas.getContext('2d'); g.setTransform(SS, 0, 0, SS, 0, 0); g.imageSmoothingEnabled = false;
     TOD = opts.city === 'space' ? 'day' : (opts.tod || timeOfDay()); const sc = build(opts.city, opts.seed || 7); const wx = opts.city === 'space' ? 'clear' : (opts.weather || 'clear');
-    g.drawImage(sc.st.c, 0, 0); sc.layers.forEach((ly, i) => { for (let x = -(Math.floor((opts.at || 0) * ly.speed) % ly.L.w); x < W; x += ly.L.w) g.drawImage(ly.L.c, x, 0); if (wx === 'fog' && (i === 1 || i === 2)) fogLayer(g, i === 1 ? 0.5 : 0.28); });
+    blit(g, sc.st.c, 0, 0); sc.layers.forEach((ly, i) => { for (let x = -(Math.floor((opts.at || 0) * ly.speed) % ly.L.w); x < W; x += ly.L.w) blit(g, ly.L.c, x, 0); if (wx === 'fog' && (i === 1 || i === 2)) fogLayer(g, i === 1 ? 0.5 : 0.28); });
     if (sc.haze) { g.globalAlpha = sc.haze; g.fillStyle = '#dfe6ea'; g.fillRect(0, 40, W, 80); g.globalAlpha = 1; }
     if (opts.city === 'space') { R(g, 0, 122, W, 10, '#05060e'); R(g, 0, 122, W, 1, '#5ac8ff'); }
     else { const pc = TOD === 'night' ? '#05060f' : tone('#2b3239'); for (let x = 40; x < W; x += 96) { R(g, x, 52, 2, 70, pc); R(g, x - 8, 56, 18, 2, pc); }
@@ -3197,7 +3225,7 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
       '<div class="lbl">How long</div><div class="row chips">' + [25, 55, 90].map((m) => '<button class="len' + (m === prefs.length ? ' on' : '') + '" data-m="' + m + '">' + m + ' min</button>').join('') + '<input id="lc" type="number" min="5" max="240" placeholder="Other" value="' + ([25, 55, 90].includes(prefs.length) ? '' : prefs.length) + '"></div>' +
       '<div class="lbl">Weather</div><div class="row chips">' + [['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Storm'], ['fog', '🌫 Fog'], ['snow', '❄️ Snow'], ['random', '🎲 Random']].map(([k, l]) => '<button class="wx' + (k === prefs.weather ? ' on' : '') + '" data-w="' + k + '">' + l + '</button>').join('') + '</div>' +
       '<div class="lbl">Announcements in the local language</div><div class="row chips">' + [['ja', 'Japanese'], ['zh', 'Mandarin'], ['fr', 'French'], ['es', 'Spanish']].map(([k, l]) => '<label class="tg"><input type="checkbox" data-l="' + k + '"' + (prefs.langs[k] ? ' checked' : '') + '> ' + l + '</label>').join('') + '</div>' +
-      '<button id="go" class="primary big">Board the train</button><p class="muted small">Press <b>F</b> for full screen and <b>Space</b> to pause once you are riding.</p></div>';
+      '<button id="go" class="primary big">Board the train</button><p class="muted small">Press <b>F</b> for full screen and <b>Space</b> to pause once you are riding.</p><p class="muted small"><a href="./" style="color:#9ab8ff">Use Achievement on this device instead</a></p></div>';
     const pick = (cls, key, attr) => document.querySelectorAll('.' + cls).forEach((b) => b.onclick = () => { document.querySelectorAll('.' + cls).forEach((x) => x.classList.remove('on')); b.classList.add('on'); prefs[key] = attr === 'm' ? Number(b.dataset.m) : b.dataset[attr]; if (cls === 'len') $('lc').value = ''; });
     pick('dest', 'dest', 'k'); pick('len', 'length', 'm'); pick('wx', 'weather', 'w');
     $('go').onclick = () => {
