@@ -260,7 +260,8 @@ body.riding #nav{display:none}
       act('water', 'Water', 'Health', 'quantity', 'glasses', 2, [1, 2], 6, { cap: 10, favourite: true }),
       act('exercise', 'Exercise', 'Fitness', 'duration', 'minutes', 1, [30, 45, 60], 30, { days: [1, 3, 5], weekly: 90, cap: 120, favourite: true }),
       act('coding', 'Coding', 'Skills', 'duration', 'minutes', 1, [30, 60], 0, { cap: 180 }),
-      act('reading', 'Reading', 'Personal development', 'duration', 'minutes', 0.75, [20, 30], 0, { cap: 120 })
+      act('reading', 'Reading', 'Personal development', 'duration', 'minutes', 0.75, [20, 30], 0, { cap: 120 }),
+      act('focus', 'Focus', 'Productivity', 'duration', 'minutes', 0.75, [25, 50], 0, { cap: 240, notes: 'General focused work: NEA, coursework, projects, admin, planning' })
     ];
   }
   const SUBJECTS = [['Mandarin', '🇨🇳'], ['Geography', '🌍'], ['Biology', '🧬'], ['Chemistry', '⚗️'], ['Physics', '⚡'], ['Maths', '➗'],
@@ -531,6 +532,7 @@ body.riding #nav{display:none}
     if (!Array.isArray(s.passport)) s.passport = [];
     if (!isObj(s.topics)) s.topics = {};
     if (!Array.isArray(s.papers)) s.papers = [];
+    if (Array.isArray(s.activities) && !s.activities.some((a) => a.id === 'focus')) { const f = defaultActivities().find((a) => a.id === 'focus'); if (f) s.activities.push(f); }
     if (s.remote && (!isObj(s.remote) || !(num(s.remote.start) > 0) || now.getTime() > num(s.remote.start) + (num(s.remote.planned) + 60) * 60000)) s.remote = null;
     if (s.remote === undefined) s.remote = null;
     if (s.settings.train && s.settings.train.pace && !isDay(s.settings.train.pace.start)) s.settings.train.pace.start = (s.meta && isDay(s.meta.createdDate) && s.meta.createdDate <= today) ? s.meta.createdDate : today;
@@ -1750,8 +1752,8 @@ body.riding #nav{display:none}
       if (mins > Math.ceil((now.getTime() - start) / 60000) + 10) fail('That code has more minutes than have passed since it started.');
       const dest = cityOf(a.dest || {}) || cityOf({ key: 'london' });
       const name = String(a.subject || '').trim().toLowerCase();
-      const sub = s.subjects.find((x) => !x.archived && (x.id === a.subjectId || x.name.toLowerCase() === name || stripEmoji(x.name).trim().toLowerCase() === name));
-      const act0 = activity(s, 'study') || s.activities.find((x) => x.countsAsStudy) || s.activities[0];
+      const sub = (a.activity && a.activity !== 'study') ? null : s.subjects.find((x) => !x.archived && (x.id === a.subjectId || x.name.toLowerCase() === name || stripEmoji(x.name).trim().toLowerCase() === name));
+      const pickAct = activity(s, String(a.activity || '')), act0 = (pickAct && !pickAct.archived && pickAct.kind === 'duration' ? pickAct : null) || activity(s, 'study') || s.activities.find((x) => x.countsAsStudy) || s.activities[0];
       const day = dayKey(new Date(Math.min(start, now.getTime())));
       const checks = (Array.isArray(a.checklist) ? a.checklist : []).slice(0, 3).map((c) => ({ text: String((c && c.text) || c || '').slice(0, 120), done: !!(c && c.done) })).filter((c) => c.text);
       const r = logActivity(s, { activityId: act0.id, qty: mins, subjectId: sub ? sub.id : '', date: day, source: 'train', key: 'big:' + id, note: checks.map((c) => c.text).join(' · ').slice(0, 500), allowArchived: true }, now);
@@ -1761,7 +1763,7 @@ body.riding #nav{display:none}
       if (a.topic) r.txn.trip.topic = { idx: -1, name: String(a.topic).slice(0, 80) };
       if (full) s.passport.push({ key: dest.key, name: dest.name, local: dest.local, reading: dest.reading, date: day, subjectId: sub ? sub.id : '', minutes: mins, txn: r.txn.id });
       const place = (dest.local !== dest.name ? dest.local + ' ' : '') + dest.name;
-      return { msg: (full ? 'Arrived in ' + place + ' · new stamp · ' : 'Logged from the big screen · ') + mins + ' min' + (sub ? ' ' + sub.name : '') + ' · +' + fmt(r.txn.points) + ' P' + (r.capped ? ' (daily cap reached)' : ''), stamp: full };
+      return { msg: (full ? 'Arrived in ' + place + ' · new stamp · ' : 'Logged from the big screen · ') + mins + ' min' + (sub ? ' ' + sub.name : act0.id !== 'study' ? ' ' + act0.name : '') + ' · +' + fmt(r.txn.points) + ' P' + (r.capped ? ' (daily cap reached)' : ''), stamp: full };
     },
     redeem(s, a, now) {
       const today = dayKey(now), r = s.rewards.find((x) => x.id === a.rewardId); if (!r) fail('Reward not found.');
@@ -3794,7 +3796,7 @@ body.riding #nav{display:none}
       h += '<section class="card row tap" data-a="rideOpen"><div><small class="muted">On board · ' + esc(t.trip.no) + ' to</small><h3>' + placeHtml(d) + '</h3><small class="muted" id="tsub">' + esc(rideLine(info)) + '</small></div>' + btn('Window', 'rideOpen', {}, 'primary') + '</section>';
     } else {
       const next = deps.find((d) => d.status === 'boarding') || deps.find((d) => d.status === 'ontime');
-      h += '<section class="card"><div class="row"><div><h3>' + (next && next.status === 'boarding' ? 'Your ' + esc(next.no) + ' is boarding' : 'Study journey') + '</h3><small class="muted">' + (next && next.status === 'boarding' ? esc(next.subjectId ? C.subjectName(S, next.subjectId) : '') + ' · ' + next.minutes + ' min' : 'Pick a subject, a destination and how long') + '</small></div></div>' +
+      h += '<section class="card"><div class="row"><div><h3>' + (next && next.status === 'boarding' ? 'Your ' + esc(next.no) + ' is boarding' : 'Train journey') + '</h3><small class="muted">' + (next && next.status === 'boarding' ? esc(next.subjectId ? C.subjectName(S, next.subjectId) : '') + ' · ' + next.minutes + ' min' : 'Study, coding, NEA or anything: pick a destination and how long') + '</small></div></div>' +
         '<div class="actions">' + (next && next.status === 'boarding' ? btn('Check in', 'checkIn', { k: next.key, s: next.subjectId, m: next.minutes }, 'primary') : btn('Board a train', 'checkIn', {}, 'primary')) + btn('Other timer', 'timerStart', {}, 'ghost') + '</div></section>';
     }
     return h;
@@ -3822,22 +3824,27 @@ body.riding #nav{display:none}
     d = d || {};
     const subs = activeSubjects(), subj = d.s || (subs[0] || {}).id || '', mins = Number(d.m) || (S.settings.train || {}).length || 55, city = freshCity();
     const radio = (name, value, label, on, extra) => '<label class="rc"><input type="radio" name="' + name + '" value="' + esc(value) + '"' + (on ? ' checked' : '') + '><span' + (extra ? ' class="' + extra + '"' : '') + '>' + label + '</span></label>';
+    // what the journey is for: Study (with a subject and topic) or any other minutes activity, such as Coding, Reading or Focus
+    const sa = studyActivity(), kinds = activeActs().filter((x) => x.kind === 'duration' && x.unit === 'minutes' && !['anki', 'exercise'].includes(x.id));
+    const act = d.a && kinds.some((x) => x.id === d.a) ? d.a : (sa ? sa.id : (kinds[0] || {}).id);
     const body = '<div class="ticket" id="tk"></div>' +
-      '<div class="lbl">Subject</div><div class="rcs" id="rsub">' + subs.map((x) => radio('subjectId', x.id, esc(x.name), x.id === subj)).join('') + '</div>' +
+      (kinds.length > 1 ? '<div class="lbl">What are you doing?</div><div class="rcs" id="ract">' + kinds.map((x) => radio('act', x.id, esc(x.name) + (x.id === 'focus' ? '<em>NEA, projects, anything</em>' : ''), x.id === act)).join('') + '</div>' : '<input type="hidden" name="act" value="' + esc(act || '') + '">') +
+      '<div class="lbl jstudy">Subject</div><div class="rcs jstudy" id="rsub">' + subs.map((x) => radio('subjectId', x.id, esc(x.name), x.id === subj)).join('') + '</div>' +
       '<div class="lbl">Destination: anywhere</div><div class="rcs">' + CITY_KEYS.filter((k) => C.CITIES[k]).map((k) => { const c = C.CITIES[k]; return radio('dest', k, '<b class="' + langCls(c.lang) + '">' + esc(c.local) + '</b>' + (c.reading ? '<em>' + esc(c.reading) + '</em>' : ''), k === city); }).join('') + radio('dest', 'custom', '✏️ Somewhere else', false) + '</div>' +
       '<label class="f" id="dcustom" style="display:none"><span>Place</span><input name="destName" placeholder="Any town or city" maxlength="40"></label>' +
       '<div class="lbl">Weather</div><div class="rcs">' + [['clear', '☀️ Clear'], ['rain', '🌧 Rain'], ['storm', '⛈ Storm'], ['fog', '🌫 Fog'], ['snow', '❄️ Snow'], ['random', '🎲 Random']].map(([k, l]) => radio('weather', k, l, k === ((S.settings.train || {}).weather || 'clear'))).join('') + '</div>' +
       '<div class="lbl">How long</div><div class="rcs">' + [25, 55, 90].map((m) => radio('len', m, m + ' min' + (m === 55 ? '<em>2 × 25 + stop</em>' : m === 90 ? '<em>3 × 25 + 2 stops</em>' : ''), m === mins)).join('') + radio('len', 'custom', 'Custom', [25, 55, 90].indexOf(mins) < 0) + '</div>' +
       '<label class="f" id="lcustom" style="display:' + ([25, 55, 90].indexOf(mins) < 0 ? 'block' : 'none') + '"><span>Minutes</span><input name="lenCustom" type="number" inputmode="numeric" min="5" max="240" value="' + mins + '"></label>' +
-      '<div class="lbl">Topic</div><div class="card tight topicrow"><div><b id="tpname"></b><small class="muted" id="tpsub"></small></div><button type="button" class="ghost sm" id="tpswap">Swap</button></div><input type="hidden" name="topic" value="">' +
+      '<div class="lbl jstudy">Topic</div><div class="card tight topicrow jstudy"><div><b id="tpname"></b><small class="muted" id="tpsub"></small></div><button type="button" class="ghost sm" id="tpswap">Swap</button></div><input type="hidden" name="topic" value="">' +
       '<div class="lbl">This trip I will</div><div class="card tight">' + [0, 1, 2].map((i) => '<label class="f"><input name="c' + i + '" placeholder="' + (i ? 'Another task (optional)' : 'What you will do') + '" maxlength="120"></label>').join('') + '<div class="chips" id="sugg"></div></div>' +
       '<input type="hidden" name="sessionKey" value="' + esc(d.k || '') + '">';
     openSheet('Check in', body, async (f) => {
       const len = f.len === 'custom' ? Number(f.lenCustom) : Number(f.len);
       const dest = f.dest === 'custom' ? { name: (f.destName || '').trim() } : { key: f.dest };
       if (f.dest === 'custom' && !dest.name) throw new Error('Type a place, or pick one of the cities.');
-      const a = studyActivity(); if (!a) throw new Error('Add a minutes-based Study activity first.');
-      const r = await call('timerStart', { activityId: a.id, subjectId: f.subjectId, mode: 'train', minutes: len, dest, checklist: [f.c0, f.c1, f.c2], weather: f.weather || undefined, sessionKey: f.sessionKey, topic: f.topic === '' ? -1 : Number(f.topic) });
+      const a = A(f.act) || studyActivity(); if (!a) throw new Error('Add a minutes-based activity first.');
+      const isStudy = !!a.subjectPrompt || a.countsAsStudy;
+      const r = await call('timerStart', { activityId: a.id, subjectId: isStudy ? f.subjectId : '', mode: 'train', minutes: len, dest, checklist: [f.c0, f.c1, f.c2], weather: f.weather || undefined, sessionKey: f.sessionKey, topic: !isStudy || f.topic === '' ? -1 : Number(f.topic) });
       if (r) setTimeout(openRide, 50);
       return !!r;
     }, { label: 'Board the train', after: () => {
@@ -3864,12 +3871,15 @@ body.riding #nav{display:none}
       $('tpswap').onclick = () => { skip++; fill(true); ticket(); };
       form.addEventListener('change', (e) => {
         if (e.target.name === 'subjectId') { skip = 0; fill(true); }
+        if (e.target.name === 'act') showStudy();
         if (e.target.name === 'dest') $('dcustom').style.display = e.target.value === 'custom' ? 'block' : 'none';
         if (e.target.name === 'len') $('lcustom').style.display = e.target.value === 'custom' ? 'block' : 'none';
         if (e.target.name === 'lenCustom') { const c = form.querySelector('input[name=len][value=custom]'); if (c && !c.checked) { c.checked = true; } }
         ticket();
       });
       form.addEventListener('input', (e) => { if (e.target.name === 'lenCustom') { const c = form.querySelector('input[name=len][value=custom]'); if (c && !c.checked) c.checked = true; } ticket(); });
+      function showStudy() { const a = A(val('act') || (form.elements.act && form.elements.act.value)), on = !a || !!a.subjectPrompt || a.countsAsStudy; form.querySelectorAll('.jstudy').forEach((el) => { el.style.display = on ? '' : 'none'; }); const sg = $('sugg'); if (sg) sg.style.display = on ? '' : 'none'; if (!on) form.elements.c0.placeholder = 'What you will do, e.g. ' + (a.id === 'coding' ? 'finish the login page' : a.id === 'reading' ? '2 chapters' : 'NEA: write the evaluation'); }
+      showStudy();
       fill(true); ticket();
     } });
   }

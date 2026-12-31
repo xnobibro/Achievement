@@ -120,7 +120,8 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       act('water', 'Water', 'Health', 'quantity', 'glasses', 2, [1, 2], 6, { cap: 10, favourite: true }),
       act('exercise', 'Exercise', 'Fitness', 'duration', 'minutes', 1, [30, 45, 60], 30, { days: [1, 3, 5], weekly: 90, cap: 120, favourite: true }),
       act('coding', 'Coding', 'Skills', 'duration', 'minutes', 1, [30, 60], 0, { cap: 180 }),
-      act('reading', 'Reading', 'Personal development', 'duration', 'minutes', 0.75, [20, 30], 0, { cap: 120 })
+      act('reading', 'Reading', 'Personal development', 'duration', 'minutes', 0.75, [20, 30], 0, { cap: 120 }),
+      act('focus', 'Focus', 'Productivity', 'duration', 'minutes', 0.75, [25, 50], 0, { cap: 240, notes: 'General focused work: NEA, coursework, projects, admin, planning' })
     ];
   }
   const SUBJECTS = [['Mandarin', '🇨🇳'], ['Geography', '🌍'], ['Biology', '🧬'], ['Chemistry', '⚗️'], ['Physics', '⚡'], ['Maths', '➗'],
@@ -391,6 +392,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
     if (!Array.isArray(s.passport)) s.passport = [];
     if (!isObj(s.topics)) s.topics = {};
     if (!Array.isArray(s.papers)) s.papers = [];
+    if (Array.isArray(s.activities) && !s.activities.some((a) => a.id === 'focus')) { const f = defaultActivities().find((a) => a.id === 'focus'); if (f) s.activities.push(f); }
     if (s.remote && (!isObj(s.remote) || !(num(s.remote.start) > 0) || now.getTime() > num(s.remote.start) + (num(s.remote.planned) + 60) * 60000)) s.remote = null;
     if (s.remote === undefined) s.remote = null;
     if (s.settings.train && s.settings.train.pace && !isDay(s.settings.train.pace.start)) s.settings.train.pace.start = (s.meta && isDay(s.meta.createdDate) && s.meta.createdDate <= today) ? s.meta.createdDate : today;
@@ -1610,8 +1612,8 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       if (mins > Math.ceil((now.getTime() - start) / 60000) + 10) fail('That code has more minutes than have passed since it started.');
       const dest = cityOf(a.dest || {}) || cityOf({ key: 'london' });
       const name = String(a.subject || '').trim().toLowerCase();
-      const sub = s.subjects.find((x) => !x.archived && (x.id === a.subjectId || x.name.toLowerCase() === name || stripEmoji(x.name).trim().toLowerCase() === name));
-      const act0 = activity(s, 'study') || s.activities.find((x) => x.countsAsStudy) || s.activities[0];
+      const sub = (a.activity && a.activity !== 'study') ? null : s.subjects.find((x) => !x.archived && (x.id === a.subjectId || x.name.toLowerCase() === name || stripEmoji(x.name).trim().toLowerCase() === name));
+      const pickAct = activity(s, String(a.activity || '')), act0 = (pickAct && !pickAct.archived && pickAct.kind === 'duration' ? pickAct : null) || activity(s, 'study') || s.activities.find((x) => x.countsAsStudy) || s.activities[0];
       const day = dayKey(new Date(Math.min(start, now.getTime())));
       const checks = (Array.isArray(a.checklist) ? a.checklist : []).slice(0, 3).map((c) => ({ text: String((c && c.text) || c || '').slice(0, 120), done: !!(c && c.done) })).filter((c) => c.text);
       const r = logActivity(s, { activityId: act0.id, qty: mins, subjectId: sub ? sub.id : '', date: day, source: 'train', key: 'big:' + id, note: checks.map((c) => c.text).join(' · ').slice(0, 500), allowArchived: true }, now);
@@ -1621,7 +1623,7 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       if (a.topic) r.txn.trip.topic = { idx: -1, name: String(a.topic).slice(0, 80) };
       if (full) s.passport.push({ key: dest.key, name: dest.name, local: dest.local, reading: dest.reading, date: day, subjectId: sub ? sub.id : '', minutes: mins, txn: r.txn.id });
       const place = (dest.local !== dest.name ? dest.local + ' ' : '') + dest.name;
-      return { msg: (full ? 'Arrived in ' + place + ' · new stamp · ' : 'Logged from the big screen · ') + mins + ' min' + (sub ? ' ' + sub.name : '') + ' · +' + fmt(r.txn.points) + ' P' + (r.capped ? ' (daily cap reached)' : ''), stamp: full };
+      return { msg: (full ? 'Arrived in ' + place + ' · new stamp · ' : 'Logged from the big screen · ') + mins + ' min' + (sub ? ' ' + sub.name : act0.id !== 'study' ? ' ' + act0.name : '') + ' · +' + fmt(r.txn.points) + ' P' + (r.capped ? ' (daily cap reached)' : ''), stamp: full };
     },
     redeem(s, a, now) {
       const today = dayKey(now), r = s.rewards.find((x) => x.id === a.rewardId); if (!r) fail('Reward not found.');
@@ -3296,7 +3298,8 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
   const esc = (x) => String(x == null ? '' : x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const load = (k, d) => { try { return Object.assign({}, d, JSON.parse(localStorage.getItem(k) || 'null') || {}); } catch (e) { return Object.assign({}, d); } };
   let J = null; try { J = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { J = null; }
-  const prefs = load(PREF, { volume: 0.5, sound: true, voice: true, langs: { ja: true, zh: true, fr: true, es: true }, subject: '', length: 55, weather: 'clear', dest: 'tokyo' });
+  const prefs = load(PREF, { volume: 0.5, sound: true, voice: true, langs: { ja: true, zh: true, fr: true, es: true }, subject: '', length: 55, weather: 'clear', dest: 'tokyo', activity: 'study' });
+  const ACTS = [['study', 'Study'], ['coding', 'Coding'], ['reading', 'Reading'], ['focus', 'Focus (NEA, projects, anything)']];
   const savePrefs = () => localStorage.setItem(PREF, JSON.stringify(prefs));
   const saveJ = () => { if (J) localStorage.setItem(KEY, JSON.stringify(J)); else localStorage.removeItem(KEY); };
   const ORDER = ['london', 'derby', 'naples', 'barcelona', 'newyork', 'paris', 'rio', 'lagos', 'abuja', 'ypres', 'newforest', 'tokyo', 'kyoto', 'osaka', 'hakuba', 'seoul', 'shanghai', 'beijing', 'chongqing', 'hongkong', 'space'];
@@ -3310,7 +3313,8 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
   function setup() {
     stopRide();
     $('app').innerHTML = '<div class="bs-setup"><h1>🚆 Big screen</h1><p class="muted">Ride on this screen while you study. When you arrive, scan the code with your iPhone to log it in Achievement.</p>' +
-      '<label class="f"><span>Subject</span><input id="sb" list="sbl" value="' + esc(prefs.subject) + '" placeholder="e.g. Physics (must match a subject in Achievement)"><datalist id="sbl">' + SUBJECTS.map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist></label>' +
+      '<div class="lbl">What are you doing?</div><div class="row chips">' + ACTS.map(([k, l]) => '<button class="act' + (k === prefs.activity ? ' on' : '') + '" data-a="' + k + '">' + l + '</button>').join('') + '</div>' +
+      '<label class="f" id="sbw"' + (prefs.activity === 'study' ? '' : ' style="display:none"') + '><span>Subject</span><input id="sb" list="sbl" value="' + esc(prefs.subject) + '" placeholder="e.g. Physics (must match a subject in Achievement)"><datalist id="sbl">' + SUBJECTS.map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist></label>' +
       '<label class="f"><span>This trip I will (optional)</span><input id="tk" placeholder="e.g. 2 exam questions on circuits"></label>' +
       '<div class="lbl">Destination</div><div class="grid">' + ORDER.filter((k) => C.CITIES[k]).map((k) => { const c = C.CITIES[k]; return '<button class="dest' + (k === prefs.dest ? ' on' : '') + '" data-k="' + k + '"><b>' + esc(c.local) + '</b><small>' + esc(c.local !== c.name ? c.name : (c.reading || '')) + '</small></button>'; }).join('') + '</div>' +
       '<div class="lbl">How long</div><div class="row chips">' + [25, 55, 90].map((m) => '<button class="len' + (m === prefs.length ? ' on' : '') + '" data-m="' + m + '">' + m + ' min</button>').join('') + '<button class="len' + ([25, 55, 90].includes(prefs.length) ? '' : ' on') + '" data-m="custom">Custom</button><input id="lc" type="number" min="5" max="240" placeholder="Minutes" value="' + ([25, 55, 90].includes(prefs.length) ? '' : prefs.length) + '" style="display:' + ([25, 55, 90].includes(prefs.length) ? 'none' : 'block') + '"><span class="muted small" id="lerr"></span></div>' +
@@ -3320,6 +3324,7 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
     const pick = (cls, key, attr) => document.querySelectorAll('.' + cls).forEach((b) => b.onclick = () => { document.querySelectorAll('.' + cls).forEach((x) => x.classList.remove('on')); b.classList.add('on'); prefs[key] = attr === 'm' ? Number(b.dataset.m) : b.dataset[attr]; if (cls === 'len') $('lc').value = ''; });
     pick('dest', 'dest', 'k'); pick('wx', 'weather', 'w');
     $('vw').onclick = () => viewer();
+    document.querySelectorAll('.act').forEach((x) => x.onclick = () => { document.querySelectorAll('.act').forEach((y) => y.classList.remove('on')); x.classList.add('on'); prefs.activity = x.dataset.a; $('sbw').style.display = prefs.activity === 'study' ? '' : 'none'; $('tk').placeholder = prefs.activity === 'study' ? 'e.g. 2 exam questions on circuits' : prefs.activity === 'coding' ? 'e.g. finish the login page' : prefs.activity === 'reading' ? 'e.g. 2 chapters' : 'e.g. NEA: write the evaluation'; });
     // how long: a preset, or Custom with your own minutes (typing a number selects Custom)
     const lens = document.querySelectorAll('.len'), lc = $('lc');
     const choose = (b) => { lens.forEach((x) => x.classList.remove('on')); b.classList.add('on'); const custom = b.dataset.m === 'custom'; lc.style.display = custom ? 'block' : 'none'; if (custom) lc.focus(); else { prefs.length = Number(b.dataset.m); } $('lerr').textContent = ''; };
@@ -3329,7 +3334,8 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
       if (document.querySelector('.len[data-m=custom]').classList.contains('on')) { const v = Number($('lc').value); if (!(v >= 5 && v <= 240)) { $('lerr').textContent = 'Type between 5 and 240 minutes.'; $('lc').focus(); return; } prefs.length = Math.round(v); }
       prefs.subject = $('sb').value.trim(); document.querySelectorAll('[data-l]').forEach((c) => { prefs.langs[c.dataset.l] = c.checked; }); savePrefs();
       const d = C.CITIES[prefs.dest] ? C.cityOf({ key: prefs.dest }) : C.cityOf({ key: 'london' });
-      J = { id: (Date.now().toString(36) + Math.random().toString(36).slice(2, 8)), start: Date.now(), planned: prefs.length, pausedAt: null, pausedMs: 0, subject: prefs.subject, task: $('tk').value.trim().slice(0, 120),
+      const actName = (ACTS.find((a) => a[0] === prefs.activity) || ACTS[0])[1].split(' (')[0];
+      J = { id: (Date.now().toString(36) + Math.random().toString(36).slice(2, 8)), start: Date.now(), planned: prefs.length, pausedAt: null, pausedMs: 0, activity: prefs.activity, subject: prefs.activity === 'study' ? prefs.subject : actName, task: $('tk').value.trim().slice(0, 120),
         dest: { key: d.key, name: d.name, local: d.local, reading: d.reading, lang: d.lang }, weather: C.pickWeather(d.key, prefs.weather, new Date()), done: null };
       saveJ(); ride(true);
     };
@@ -3424,7 +3430,7 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
   }
   // optional: scan at the start so your phone shows "On the big screen" (Today and the widget) until you log it
   function phoneCode() {
-    const j = { v: 1, t: 'start', id: J.id, dest: { key: J.dest.key, name: J.dest.name }, subject: J.subject, start: J.start, planned: J.planned, weather: J.weather };
+    const j = { v: 1, t: 'start', id: J.id, activity: J.activity || 'study', dest: { key: J.dest.key, name: J.dest.name }, subject: J.subject, start: J.start, planned: J.planned, weather: J.weather };
     const code = btoa(JSON.stringify(j).replace(/[\u0080-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     const url = new URL('log.html', location.href).href + '#' + code;
     let box = $('phbox'); if (box) { box.remove(); return; }
@@ -3462,7 +3468,7 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
     J.done = { mins, full: !!info.full && arrived, at: Date.now() }; saveJ(); stopRide(); done();
   }
   function payload() {
-    const j = { v: 1, id: J.id, dest: { key: J.dest.key, name: J.dest.name }, subject: J.subject, start: J.start, mins: J.done.mins, planned: J.planned, full: J.done.full, weather: J.weather, checklist: J.task ? [{ text: J.task, done: true }] : [] };
+    const j = { v: 1, id: J.id, activity: J.activity || 'study', dest: { key: J.dest.key, name: J.dest.name }, subject: J.subject, start: J.start, mins: J.done.mins, planned: J.planned, full: J.done.full, weather: J.weather, checklist: J.task ? [{ text: J.task, done: true }] : [] };
     const ascii = JSON.stringify(j).replace(/[\u0080-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
     return btoa(ascii).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
