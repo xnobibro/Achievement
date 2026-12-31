@@ -2466,6 +2466,39 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
   function asteroid(g, x, y, s) { const c = '#6a6470'; for (let yy = -s; yy <= s; yy++) for (let xx = -s - 1; xx <= s + 1; xx++) if (xx * xx * 0.7 + yy * yy <= s * s + ((xx + yy) % 2)) P(g, x + xx, y + yy, (xx + yy) > s * 0.5 ? '#3e3a44' : c); P(g, x - 1, y - 1, '#8a8490'); }
   function truss(L, x, top, h) { const c = '#9aa4b4'; R(L.g, x, top, 2, h, c); R(L.g, x + 10, top, 2, h, c); for (let y = top; y < top + h; y += 8) { R(L.g, x, y, 12, 1, c); for (let i = 0; i < 8; i++) P(L.g, x + 1 + i, y + i, c); } }
   function solarPanel(g, x, y) { for (let i = 0; i < 4; i++) { R(g, x + i * 9, y, 8, 14, '#1f3a8a'); for (let yy = y + 3; yy < y + 14; yy += 3) R(g, x + i * 9, yy, 8, 1, '#3a5ac8'); } R(g, x - 6, y + 6, 6, 2, '#9aa4b4'); }
+  // ---------- polish: Seoul, Chongqing, Abuja, Beijing
+  function bukhansan(g) { for (let x = 0; x < W; x++) { const y = Math.round(Math.min(46 + Math.abs(x - 40) * 0.7, 54 + Math.abs(x - 120) * 0.55, 60 + Math.abs(x - 200) * 0.6) + Math.sin(x / 5) * 1.5); for (let yy = y; yy < H; yy++) P(g, x, yy, yy - y < 5 && (x + yy) % 3 ? tone('#a8aca8') : tone(((x * 5 + yy) % 9 < 2) ? '#5a6e5a' : '#667a66')); } }
+  function aptCluster(g, x0, base, n, r) { for (let i = 0; i < n; i++) { const w = 14 + Math.floor(r() * 4), h = 22 + Math.floor(r() * 12), x = x0 + i * (w + 3), c = tone(['#f0eee8', '#e8ecee', '#ecebe0'][i % 3]); R(g, x, base - h, w, h, c); R(g, x + w - 1, base - h, 1, h, mix(c, '#000000', 0.15)); for (let yy = base - h + 5; yy < base - 2; yy += 3) for (let xx = x + 2; xx < x + w - 2; xx += 3) R(g, xx, yy, 2, 1, r() < litP(r) ? lit() : unlit(c)); g.fillStyle = TOD === 'night' ? '#9aa8c8' : tone('#3a5a8a'); g.font = '800 5px -apple-system, Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText(String(101 + i), x + w / 2, base - h + 1); } }
+  function hanBridge(L, y) { const c = tone('#9aa4ae'); R(L.g, 0, y, L.w, 2, c); for (let x = 0; x < L.w; x += 22) { R(L.g, x, y + 2, 2, 7, mix(c, '#000000', 0.2)); for (let i = 0; i < 11; i++) P(L.g, x + i * 2, y - Math.round(Math.sin(i / 10 * Math.PI) * 4), c); } if (TOD === 'night') for (let x = 0; x < L.w; x += 2) P(L.g, x, y + 1, ['#ff5aa0', '#5ac8ff', '#ffd98a'][(x >> 3) % 3]); }
+  function parkStretch(L, x0, w) { L.g.clearRect(x0, 0, w, 117); R(L.g, x0, 112, w, 10, tone('#6aa04a')); R(L.g, x0, 118, w, 2, tone('#c8b890')); for (let x = x0 + 8; x < x0 + w - 6; x += 22) tree(L.g, x, 114, 12 + (x % 5), '#4a8a3e'); R(L.g, x0 + w / 2, 113, 6, 2, tone('#3a6ad8')); P(L.g, x0 + w / 2 + 1, 115, tone('#1a1a1a')); P(L.g, x0 + w / 2 + 5, 115, tone('#1a1a1a')); }
+  function archBridge(g, x0, x1, deck) { const c = tone('#d8502a'), w = x1 - x0; R(g, x0, deck, w, 2, c); for (let i = 0; i <= w; i++) { const y = deck - Math.round(Math.sin(i / w * Math.PI) * 22); P(g, x0 + i, y, c); P(g, x0 + i, y + 1, c); if (i % 8 === 0) R(g, x0 + i, y, 1, deck - y, mix(c, '#000000', 0.15)); } if (TOD === 'night') for (let i = 0; i <= w; i += 3) P(g, x0 + i, deck - Math.round(Math.sin(i / w * Math.PI) * 22) - 1, '#ffd98a'); }
+  function monorailBlock(g, x, base) {
+    const c = tone('#c8c0b4'); R(g, x, base - 44, 30, 44, c); for (let yy = base - 41; yy < base - 2; yy += 4) for (let xx = x + 2; xx < x + 28; xx += 4) R(g, xx, yy, 2, 2, TOD === 'night' && (xx + yy) % 3 ? '#ffd98a' : mix(c, '#000000', 0.25));
+    R(g, x - 30, base - 22, 90, 3, tone('#8a8a8a')); for (let xx = x - 26; xx < x + 60; xx += 14) if (xx < x || xx > x + 30) R(g, xx, base - 19, 2, 19, tone('#7a7a7a'));
+    R(g, x + 2, base - 30, 26, 8, '#1a1a1a'); R(g, x + 4, base - 29, 22, 6, tone('#e8e8e0')); R(g, x + 4, base - 25, 22, 1, tone('#2a7ad8')); for (let xx = x + 6; xx < x + 25; xx += 4) R(g, xx, base - 28, 2, 2, TOD === 'night' ? '#ffd98a' : tone('#3a4a5a'));
+  }
+  function cableCar(g, x0, x1, y0, y1, at) { g.strokeStyle = tone('#3a3a3a'); g.lineWidth = 1; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); const cx = x0 + (x1 - x0) * at, cy = y0 + (y1 - y0) * at; R(g, cx, cy, 1, 3, tone('#3a3a3a')); R(g, cx - 4, cy + 3, 9, 6, tone('#d8322a')); R(g, cx - 3, cy + 4, 7, 2, TOD === 'night' ? '#ffd98a' : tone('#cfe0ec')); }
+  function nationalChurch(g, cx, base) { const w = tone('#f2eee4'), sh = mix(w, '#000000', 0.15); R(g, cx - 14, base - 22, 28, 22, w); for (let i = 0; i < 14; i++) R(g, cx - 13 + Math.round(i / 2), base - 22 - i, 26 - i, 1, i % 2 ? w : sh); R(g, cx - 3, base - 60, 6, 24, w); for (let i = 0; i < 10; i++) R(g, cx - 2 + Math.round(i / 4), base - 61 - i, 4 - Math.round(i / 3), 1, w); R(g, cx, base - 76, 1, 6, tone('#d8b040')); R(g, cx - 2, base - 74, 5, 1, tone('#d8b040')); R(g, cx - 3, base - 12, 6, 12, TOD === 'night' ? '#ffd98a' : tone('#4a5a8a')); }
+  function cityGate(g, cx, base) { const w = tone('#f0ece0'); R(g, cx - 22, base - 26, 8, 26, w); R(g, cx + 14, base - 26, 8, 26, w); R(g, cx - 22, base - 32, 44, 6, w); R(g, cx - 22, base - 30, 44, 1, tone('#2a8a4a')); R(g, cx - 22, base - 28, 44, 1, tone('#2a8a4a')); R(g, cx - 8, base - 31, 16, 2, tone('#2a8a4a')); R(g, cx - 3, base - 31, 6, 2, tone('#ffffff')); }
+  function flameTree(g, x, base) { R(g, x, base - 10, 2, 10, tone('#5a4030')); for (let yy = -5; yy <= 2; yy++) for (let xx = -10; xx <= 10; xx++) if (xx * xx / 100 + yy * yy / 25 < 1) P(g, x + xx, base - 12 + yy, ((xx + yy * 3) % 3 === 0) ? tone('#3a6a2a') : tone(((xx * 7 + yy) % 4) ? '#e8502a' : '#f28a2a')); }
+  function cow(g, x, base) { const c = tone('#f0ece4'); R(g, x, base - 6, 9, 4, c); R(g, x + 1, base - 2, 1, 2, c); R(g, x + 7, base - 2, 1, 2, c); R(g, x + 8, base - 8, 3, 3, c); R(g, x + 3, base - 7, 2, 1, c); P(g, x + 9, base - 9, tone('#8a7a6a')); }
+  function termiteMound(g, x, base) { for (let yy = 0; yy < 12; yy++) R(g, x - Math.round((12 - yy) / 4), base - yy, Math.round((12 - yy) / 2) + 1, 1, tone('#b8603a')); }
+  function okada(g, x, base) { R(g, x, base - 3, 3, 3, tone('#1a1a1a')); R(g, x + 9, base - 3, 3, 3, tone('#1a1a1a')); R(g, x + 2, base - 6, 9, 2, tone('#c8322a')); R(g, x + 5, base - 12, 3, 6, tone('#2a5ad8')); R(g, x + 5, base - 14, 3, 2, tone('#3a2a20')); }
+  function marketCanopy(g, x, base, w, col) { const c = tone(col); for (let yy = 0; yy < 4; yy++) R(g, x - yy, base - 18 + yy, w + yy * 2, 1, (yy % 2) ? c : mix(c, '#ffffff', 0.3)); R(g, x, base - 14, 1, 14, tone('#5a4030')); R(g, x + w - 1, base - 14, 1, 14, tone('#5a4030')); for (let xx = x + 2; xx < x + w - 2; xx += 3) R(g, xx, base - 6, 2, 2, tone(['#e8a030', '#5aa83a', '#d84a3a', '#f2e0a0'][(xx >> 1) % 4])); R(g, x + 1, base - 4, w - 2, 1, tone('#7a5a3a')); }
+  function greatWall(g) {
+    for (let x = 0; x < W; x++) { const y = Math.round(80 + Math.sin(x / 18) * 6 + Math.sin(x / 7) * 1.5); R(g, x, y, 1, H - y, tone(((x * 3) % 7 < 2) ? '#5f7a52' : '#6a8a5a')); R(g, x, y - 2, 1, 2, tone('#b8a888')); if (x % 3 === 0) P(g, x, y - 3, tone('#b8a888')); }
+    for (let x = 14; x < W; x += 46) { const y = Math.round(80 + Math.sin(x / 18) * 6 + Math.sin(x / 7) * 1.5); R(g, x - 3, y - 8, 7, 6, tone('#a89878')); R(g, x - 4, y - 9, 9, 1, tone('#8a7a5a')); P(g, x - 1, y - 6, tone('#3a3a3a')); P(g, x + 1, y - 6, tone('#3a3a3a')); }
+  }
+  function birdsNest(g, cx, base) { const c = TOD === 'night' ? '#c8c0b0' : tone('#b8b4ac'), inner = TOD === 'night' ? '#e8402a' : tone('#a8402a'); for (let yy = 0; yy < 16; yy++) { const w = Math.round(28 * Math.sqrt(1 - Math.pow(yy / 16 - 0.35, 2) * 1.4)); R(g, cx - w, base - yy, w * 2, 1, inner); } for (let i = -28; i < 28; i += 3) { g.strokeStyle = c; g.lineWidth = 1; g.beginPath(); g.moveTo(cx + i, base); g.lineTo(cx + i + 9, base - 15); g.moveTo(cx + i + 9, base); g.lineTo(cx + i, base - 15); g.stroke(); } if (TOD === 'night') { g.globalAlpha = 0.25; R(g, cx - 32, base - 22, 64, 22, '#ff7a4a'); g.globalAlpha = 1; } }
+  function tiananmenGate(g, cx, base) {
+    const wall = tone('#a8302a'), roof = tone('#d8a030'), dark = tone('#5a1a14'), stone = tone('#e8e4dc');
+    R(g, cx - 44, base - 18, 88, 18, wall); for (let k = cx - 30; k <= cx + 30; k += 15) { R(g, k - 3, base - 10, 6, 10, dark); }
+    R(g, cx - 44, base - 20, 88, 2, stone); R(g, cx - 34, base - 32, 68, 12, wall); for (let k = cx - 30; k < cx + 30; k += 5) R(g, k, base - 30, 2, 8, TOD === 'night' ? '#ffcf7a' : dark);
+    for (let i = 0; i < 5; i++) R(g, cx - 40 + i, base - 34 - i, 80 - i * 2, 1, roof); R(g, cx - 28, base - 44, 56, 6, wall); for (let i = 0; i < 5; i++) R(g, cx - 34 + i, base - 45 - i, 68 - i * 2, 1, roof);
+    P(g, cx - 41, base - 35, roof); P(g, cx + 40, base - 35, roof); P(g, cx - 35, base - 46, roof); P(g, cx + 34, base - 46, roof);
+    if (TOD === 'night') { g.globalAlpha = 0.2; R(g, cx - 48, base - 52, 96, 52, '#ffcf7a'); g.globalAlpha = 1; }
+  }
+  function lanterns(L, y, step) { for (let x = 0; x < L.w; x++) P(L.g, x, y + Math.round(Math.abs(Math.sin(x / step * Math.PI)) * 2), tone('#3a3a3a')); for (let x = 6; x < L.w; x += step) { R(L.g, x, y, 1, 3, tone('#3a3a3a')); R(L.g, x - 2, y + 3, 5, 5, TOD === 'night' ? '#ff4a3a' : tone('#d8322a')); P(L.g, x, y + 8, tone('#e0b040')); if (TOD === 'night') { L.g.globalAlpha = 0.3; R(L.g, x - 4, y + 1, 9, 9, '#ff6a4a'); L.g.globalAlpha = 1; } } }
   // ---------- cities. Each returns { static, layers: [{L, speed}] }
   const SIGNS = {
     tokyo: [['本屋', '#ffffff', '#c8202a'], ['銀行', '#1f7a5a', '#ffffff'], ['薬局', '#2f7fd8', '#ffffff'], ['寿司', '#f2c94c', '#2a1a00'], ['ラーメン', '#ffd34d', '#2a1000'], ['喫茶', '#6b2e20', '#ffffff']],
@@ -2493,13 +2526,13 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
     const r = rng(seed || 7), st = layer(W), lm = layer(W * 2), far = layer(W * 2), mid = layer(W * 3), near = layer(W * 4);
     let skyPal = null, haze = 0;
     if (city === 'london' && TOD === 'day') skyPal = ['#7f9fbf', '#9ab4cc', '#bccbd8', '#dfe6ec'];
-    if (city === 'chongqing' && TOD === 'day') { skyPal = ['#9fb0c0', '#b4c2ce', '#c8d2da', '#e0e6ea']; haze = 0.18; }
+    if (city === 'chongqing' && TOD === 'day') { skyPal = ['#7aa6d0', '#98bce0', '#bcd4ea', '#e2ecf4']; haze = 0.05; }
     if (city === 'beijing' && TOD === 'day') skyPal = ['#6aa6dc', '#8fbde6', '#b8d6ee', '#e4eef4'];
     if ((city === 'ypres' || city === 'newforest') && TOD === 'day') skyPal = ['#7aa0c8', '#98b8d8', '#bcd0e4', '#e2ecf2'];
     if (city === 'derby' && TOD === 'day') skyPal = ['#7f9fbf', '#9ab4cc', '#bccbd8', '#dfe6ec'];
     if (city === 'lagos' && TOD === 'day') skyPal = ['#8cb8e0', '#a8c8e4', '#c8dceb', '#eef0e8'];
     if (city === 'naples' && TOD === 'day') skyPal = ['#3f94e6', '#6cb2f0', '#a2d2f6', '#e0f2ff'];
-    if (city === 'space') spaceSky(st.g); else { sky(st.g, skyPal); extras(st.g, r, { noClouds: city === 'chongqing' }); }
+    if (city === 'space') spaceSky(st.g); else { sky(st.g, skyPal); extras(st.g, r, {}); }
     const S = SIGNS[city] || SIGNS.custom;
     if (city === 'tokyo') {
       fuji(st.g);
@@ -2525,24 +2558,26 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       blocks(mid, r, 112, 12, 26, 10, 18, ['#c8bfb0', '#b0a898', '#a0a8b0']);
       shopfronts(near, r, 122, NEARC, S, ZH, true);
     } else if (city === 'beijing') {
-      const hill = (y0, amp, col) => { for (let x = 0; x < W; x++) { const y = Math.round(y0 + Math.sin(x / 30) * amp); R(st.g, x, y, 1, H - y, tone(col)); } };
-      hill(84, 5, '#8a9ab0');
-      blocks(far, r, 100, 12, 34, 7, 14, ['#a8b6c4'], { roof: false });
-      cctv(lm.g, 60, 104); { const cw = 128; R(lm.g, cw - 4, 30, 8, 74, tone('#8faac0')); R(lm.g, cw - 3, 26, 6, 4, tone('#8faac0')); for (let y = 34; y < 104; y += 4) R(lm.g, cw - 3, y, 6, 1, TOD === 'night' ? '#ffd98a' : tone('#b8cce0')); }
-      templeOfHeaven(lm.g, 292, 106);
-      gateTower(mid.g, 380, 112);
-      blocks(mid, r, 112, 8, 16, 12, 20, ['#a8a49c', '#9a9690'], { skip: (x, w) => Math.abs(x + w / 2 - 380) < 36 });
-      hutong(near, r, 122);
+      // the Great Wall over the hills, the CBD towers, the Bird's Nest, the Temple of Heaven, a Tiananmen-style gate, hutongs with lanterns
+      greatWall(st.g);
+      cctv(lm.g, 30, 104); { const cw = 104; R(lm.g, cw - 4, 30, 8, 74, tone('#8faac0')); R(lm.g, cw - 3, 26, 6, 4, tone('#8faac0')); for (let y = 34; y < 104; y += 4) R(lm.g, cw - 3, y, 6, 1, TOD === 'night' ? '#ffd98a' : tone('#b8cce0')); }
+      birdsNest(lm.g, 190, 104); templeOfHeaven(lm.g, 310, 106);
+      blocks(far, r, 104, 8, 22, 7, 14, ['#a8b6c4'], { roof: false, skip: (x) => (x % 200) > 120 });
+      tiananmenGate(mid.g, 400, 114);
+      blocks(mid, r, 114, 8, 16, 12, 20, ['#a8a49c', '#9a9690'], { skip: (x, w) => Math.abs(x + w / 2 - 400) < 56 });
+      hutong(near, r, 122); lanterns(near, 104, 34);
       for (let i = 0; i < 6; i++) { const sx = 30 + i * 160 + Math.floor(r() * 50), sg = S[i % S.length]; vsign(near.g, sx, 112, sg[0], sg[1], sg[2], ZH); }
     } else if (city === 'chongqing') {
+      // the mountain city: towers stacked on hills, the red arch bridge, the river with a cable car, Hongyadong, the monorail through a building
       const hill = (y0, amp, col, ph) => { for (let x = 0; x < W; x++) { const y = Math.round(y0 + Math.sin(x / 22 + ph) * amp); R(st.g, x, y, 1, H - y, tone(col)); } };
-      hill(64, 7, '#9aa8b4', 0.3);
-      const fb = (x) => 92 + Math.round(Math.sin(x / 40) * 8);
-      blocks(far, r, 0, 20, 50, 6, 12, ['#a8b4c0', '#b4bcc6'], { roof: false, baseAt: fb });
-      bridge(far.g, 30, 210, 98, [76, 164]);
-      R(mid.g, 0, 100, mid.w, 12, tone(TOD === 'night' ? '#1a2450' : '#8a9a8a')); for (let x = 0; x < mid.w; x += 5) P(mid.g, x, 104 + (x % 3), TOD === 'night' ? '#ffcc55' : tone('#a8b8a8'));
-      
-      hongyadong(lm.g, 262, 106);
+      hill(62, 8, '#7a9a8a', 0.3);
+      const fb = (x) => 90 + Math.round(Math.sin(x / 40) * 8);
+      blocks(far, r, 0, 22, 52, 6, 12, ['#a8b4c0', '#b4bcc6', '#98a8b8'], { roof: false, baseAt: fb });
+      archBridge(far.g, 40, 200, 100);
+      { const fx = 250; far.g.clearRect(fx - 6, 0, 132, 100); hongyadong(far.g, fx, 100); hongyadong(far.g, fx + 62, 100); }
+      water(mid, 100, 14, TOD === 'night' ? '#1a2450' : '#7a9a9a'); if (TOD === 'night') for (let x = 0; x < mid.w; x += 3) P(mid.g, x, 104 + (x % 7), ['#ffcc55', '#ff7a4a', '#5ac8ff'][(x / 3 | 0) % 3]);
+      cableCar(mid.g, 120, 300, 70, 96, 0.4);
+      monorailBlock(mid.g, 440, 114);
       const nb = (x) => 128 - Math.round(Math.abs(Math.sin(x / 50)) * 6);
       blocks(near, r, 0, 8, 22, 12, 22, NEARC, { baseAt: nb });
       for (let i = 0; i < 7; i++) { const sx = 18 + i * 135 + Math.floor(r() * 40), sg = S[i % S.length]; vsign(near.g, sx, 121, sg[0], sg[1], sg[2], ZH); }
@@ -2668,12 +2703,15 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       { let x = 0; while (x < near.w) { if ((x % 384) > 200) { x += 10; continue; } const w = 18 + Math.floor(r() * 10), h = 14 + Math.floor(r() * 16), c = tone(['#f4f0e8', '#e8d8b8', '#d8e8f0', '#f0c8a8'][Math.floor(r() * 4)]); R(near.g, x, 116 - h, w, h, c); for (let yy = 116 - h + 3; yy < 112; yy += 4) for (let xx = x + 2; xx < x + w - 2; xx += 4) R(near.g, xx, yy, 2, 2, r() < litP(r) ? lit() : unlit(c)); x += w + 2; } }
       for (let i = 0; i < 6; i++) { const sg = S[i % S.length]; const x = 6 + i * 128; if ((x % 384) < 170) hsign(near.g, x, 96, sg[0], sg[1], sg[2]); }
     } else if (city === 'seoul') {
-      hillLine(st.g, 70, 8, '#6a7a70', 0.5, 22);
+      // the granite peaks of Bukhansan, Namsan with its tower, apartment clusters with gaps, the Han River, riverside parks
+      bukhansan(st.g);
       namsan(lm.g, 96, 104); lotteTower(lm.g, 290, 104);
-      apartments(far, r, 102);
-      water(mid, 104, 10, '#5a7a96'); R(mid.g, 0, 101, mid.w, 3, tone('#9aa4ae')); for (let x = 0; x < mid.w; x += 24) R(mid.g, x, 103, 2, 8, tone('#8a949e'));
+      { const ar = rng(57); aptCluster(far.g, 10, 102, 3, ar); aptCluster(far.g, 170, 102, 4, ar); aptCluster(far.g, 300, 102, 2, ar); }
+      water(mid, 102, 12, TOD === 'night' ? '#141c44' : '#5a7a96'); hanBridge(mid, 100);
+      if (TOD === 'night') for (let x = 0; x < mid.w; x += 4) P(mid.g, x, 106 + (x % 6), ['#ff5aa0', '#5ac8ff', '#ffd98a'][(x >> 2) % 3]);
       palaceRoof(mid.g, 300, 116);
       shopfronts(near, r, 122, ['#8a8a92', '#7a7a84', '#9a948c', '#6a707a'], S, KO, true);
+      for (let x0 = 240; x0 < near.w; x0 += 384) parkStretch(near, x0, 130);
     } else if (city === 'osaka') {
       osakaCastle(lm.g, 96, 104); tsutenkaku(lm.g, 290, 104);
       blocks(far, r, 100, 14, 34, 7, 14, FARC, { roof: false });
@@ -2689,15 +2727,18 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       shopfronts(near, r, 122, ['#a8a098', '#9a9a92', '#b0a090', '#8a8a86'], S, ZH, true);
       for (let x = 160; x < near.w; x += 380) hkTram(near.g, x, 122);
     } else if (city === 'abuja') {
+      // Aso Rock and Zuma Rock, the National Mosque and Church, red earth, flame trees, cattle, markets, kekes and okadas
       aso(st.g); R(st.g, 0, 98, W, H - 98, tone('#b8a46a'));
-      zumaRock(lm.g, 96, 102); nationalMosque(lm.g, 300, 102);
+      zumaRock(lm.g, 96, 102); nationalMosque(lm.g, 280, 102); nationalChurch(lm.g, 340, 102);
       for (let x = 0; x < far.w; x += 14 + (x % 9)) tree(far.g, x, 102, 8 + (x % 5), '#5a7a3a');
       blocks(far, r, 102, 6, 14, 10, 18, ['#e8e0d0', '#d8d0c0', '#f0e8dc'], { roof: false, skip: (x) => (x % 160) > 90 });
-      R(mid.g, 0, 106, mid.w, H, tone('#c8b47a')); for (let x = 0; x < mid.w; x += 2) if ((x * 7) % 5 < 2) P(mid.g, x, 106 + (x % 6), tone('#a89458'));
-      for (let x = 40; x < mid.w; x += 90) { oak(mid.g, x, 112, 0.9, '#5a7a3a'); }
-      R(mid.g, 0, 112, mid.w, 2, tone('#5a5a5a')); for (let x = 0; x < mid.w; x += 10) R(mid.g, x, 112, 5, 1, tone('#e8e8e0'));
-      shopfronts(near, r, 122, ['#e8e0d0', '#d8c8a8', '#c8d8c0', '#e0c8b0'], S, null, false);
-      for (let x = 50; x < near.w; x += 160) keke(near.g, x, 124); for (let x = 120; x < near.w; x += 210) palm(near.g, x, 122, 24);
+      R(mid.g, 0, 104, mid.w, H, tone('#b8783e')); for (let x = 0; x < mid.w; x += 2) if ((x * 7) % 5 < 2) P(mid.g, x, 104 + (x % 8), tone('#a8683a'));
+      for (let x = 30; x < mid.w; x += 130) flameTree(mid.g, x, 112); for (let x = 80; x < mid.w; x += 110) termiteMound(mid.g, x, 112); for (let x = 60; x < mid.w; x += 75) cow(mid.g, x + (x % 13), 113);
+      cityGate(mid.g, 470, 114);
+      R(mid.g, 0, 113, mid.w, 2, tone('#5a5a5a')); for (let x = 0; x < mid.w; x += 10) R(mid.g, x, 113, 5, 1, tone('#e8e8e0'));
+      shopfronts(near, r, 122, ['#e8e0d0', '#d8c8a8', '#c8d8c0', '#e0c8b0', '#f0d890', '#a8d0e8'], S, null, false);
+      for (let x0 = 250; x0 < near.w; x0 += 384) { near.g.clearRect(x0, 0, 120, 117); R(near.g, x0, 116, 120, 6, tone('#b8783e')); for (let i = 0; i < 4; i++) marketCanopy(near.g, x0 + 6 + i * 28, 118, 22, ['#e8502a', '#2a8ad8', '#f2c21c', '#2aa86a'][i]); }
+      for (let x = 50; x < near.w; x += 160) keke(near.g, x, 124); for (let x = 130; x < near.w; x += 190) okada(near.g, x, 124); for (let x = 120; x < near.w; x += 210) palm(near.g, x, 122, 24);
     } else if (city === 'space') {
       spaceSky(st.g);
       earth(lm.g, 80, 84, 30); planet(lm.g, 300, 46, 12, ['#b8b4ac', '#a8a49c'], { craters: true });
