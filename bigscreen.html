@@ -407,6 +407,16 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       for (const t of s.ledger) if (t.type === 'reversal' && byId[t.ref]) { t.points = -byId[t.ref].points; t.xp = -(byId[t.ref].xp || 0); } else if (t.type === 'reversal') { t.points = whole(t.points); t.xp = whole(t.xp); }
       s.meta.wholePoints = true;
     }
+    if (Array.isArray(s.ledger)) {
+      const byId = {}; for (const t of s.ledger) byId[t.id] = t;
+      const reversedBy = {}; for (const t of s.ledger) if (t.type === 'reversal' && t.ref) reversedBy[t.ref] = t;
+      for (const t of s.ledger) {
+        const old = t.type === 'activity' && t.ref ? byId[t.ref] : null;
+        if (!old || !old.trip || t.trip || !reversedBy[old.id] || reversedBy[old.id].note !== 'Edited') continue;
+        t.trip = JSON.parse(JSON.stringify(old.trip));
+        for (const p of (s.passport || [])) if (p.txn === old.id) p.txn = t.id;
+      }
+    }
     if (Array.isArray(s.ledger) && Array.isArray(s.passport)) for (const t of s.ledger) {
       if (!t.trip || !t.trip.bigScreen || t.trip.full || !(num(t.trip.planned) > 0) || !isLive(s, t)) continue;
       const ride = Math.round(trainCredit(trainSegments(num(t.trip.planned), 25, 5), num(t.trip.planned)));
@@ -1542,6 +1552,8 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       if (t.source === 'anki') fail('Anki sessions are edited in the Anki tracker. Achievement picks up the change on the next sync.');
       reverse(s, t, 'Edited', now);
       const r = logActivity(s, { activityId: t.activityId, qty: a.qty !== undefined ? a.qty : t.qty, date: a.date || t.date, subjectId: a.subjectId !== undefined ? a.subjectId : t.subjectId, note: a.note !== undefined ? a.note : t.note, source: t.source, ref: t.id, allowArchived: true }, now);
+      // a journey keeps its destination, topic and stamp when its entry is edited
+      if (t.trip) { r.txn.trip = JSON.parse(JSON.stringify(t.trip)); for (const p of s.passport || []) if (p.txn === t.id) { p.txn = r.txn.id; p.minutes = num(r.txn.qty); p.subjectId = r.txn.subjectId || ''; p.date = r.txn.date; } }
       return { msg: 'Entry updated · ' + fmt(r.txn.points) + ' P' };
     },
     adjust(s, a, now) {
