@@ -1778,6 +1778,23 @@ body.riding #nav{display:none}
       return { msg: 'On the big screen: ' + (dest.local !== dest.name ? dest.local + ' ' : '') + dest.name + ' · ' + planned + ' min' };
     },
     remoteClear(s) { s.remote = null; return { msg: 'Cleared' }; },
+    // A journey done earlier (before the app, or without a timer): logged like one, marked as logged afterwards
+    journeyPast(s, a, now) {
+      const today = dayKey(now), date = String(a.date || today);
+      if (!isDay(date) || date > today) fail('Choose today or a past date.');
+      if (diffDays(date, today) > 366) fail('Past journeys can go back up to a year.');
+      const act0 = activity(s, a.activityId || 'study'); if (!act0 || act0.archived || act0.kind !== 'duration') fail('Choose a minutes-based activity.');
+      const mins = Math.round(num(a.minutes)); if (!(mins >= 5 && mins <= 240)) fail('Enter the riding minutes, between 5 and 240.');
+      const study = !!act0.subjectPrompt || act0.countsAsStudy;
+      if (study && a.subjectId && !subject(s, a.subjectId)) fail('Unknown subject.');
+      const dest = cityOf(a.dest || {}); if (!dest) fail('Choose a destination, or type a place.');
+      const r = logActivity(s, { activityId: act0.id, qty: mins, subjectId: study ? (a.subjectId || '') : '', date, source: 'train', note: String(a.note || '').slice(0, 300), key: 'past:' + uid('pj'), allowArchived: true }, now);
+      const full = !!a.full;
+      r.txn.trip = { dest: { key: dest.key, name: dest.name, local: dest.local, reading: dest.reading, lang: dest.lang }, no: 'PAST', planned: mins, full, checklist: [], past: true };
+      if (full) s.passport.push({ key: dest.key, name: dest.name, local: dest.local, reading: dest.reading, date, subjectId: study ? (a.subjectId || '') : '', minutes: mins, txn: r.txn.id });
+      const place = (dest.local !== dest.name ? dest.local + ' ' : '') + dest.name;
+      return { msg: 'Past journey logged: ' + place + ' · ' + mins + ' min' + (full ? ' · new stamp' : '') + ' · +' + fmt(r.txn.points) + ' P' + (r.capped ? ' (daily cap reached)' : ''), stamp: full };
+    },
     journeyLog(s, a, now) {
       const id = String(a.id || '').slice(0, 40); if (!/^[a-z0-9]{6,40}$/i.test(id)) fail('That code is not from the big screen.');
       if (s.remote && s.remote.id === id) s.remote = null;
@@ -3638,6 +3655,7 @@ body.riding #nav{display:none}
     more: () => { histLimit += 60; render(); },
     review: (d) => { reviewWeek = d.w; render(); },
     remoteClear: () => call('remoteClear'),
+    pastJourney: () => pastJourneySheet(),
     sceneViewer: () => openViewer(),
     openReview: (d) => { reviewWeek = d.w; tab = 'stats'; render(); setTimeout(() => { const el = document.querySelector('.review'); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 60); },
     gradeDay: (d) => gradeDaySheet(d.d),
@@ -3658,7 +3676,7 @@ body.riding #nav{display:none}
 
   // ---------------------------------------------------------- sheets
   function describe(t) {
-    if (t.type === 'activity') { const a = A(t.activityId); return (a ? a.name : t.activityId) + ' · ' + unitShort(a, t.qty) + (t.subjectId ? ' · ' + C.subjectName(S, t.subjectId) : '') + ' · ' + C.prettyDay(t.date, today()); }
+    if (t.type === 'activity') { const a = A(t.activityId), tr = t.trip; return (a ? a.name : t.activityId) + ' · ' + unitShort(a, t.qty) + (t.subjectId ? ' · ' + C.subjectName(S, t.subjectId) : '') + (tr && tr.dest ? ' · 🚆 ' + (tr.dest.name || '') + (tr.full ? ' 🛂' : '') + (tr.past ? ' (logged afterwards)' : tr.bigScreen ? ' (big screen)' : '') : '') + ' · ' + C.prettyDay(t.date, today()); }
     if (t.type === 'redemption') return (t.name || 'Reward') + ' · ' + fmt(-t.points) + ' P';
     return (t.note || t.type) + ' · ' + fmt(t.points) + ' P';
   }
@@ -3855,7 +3873,7 @@ body.riding #nav{display:none}
     } else {
       const next = deps.find((d) => d.status === 'boarding') || deps.find((d) => d.status === 'ontime');
       h += '<section class="card"><div class="row"><div><h3>' + (next && next.status === 'boarding' ? 'Your ' + esc(next.no) + ' is boarding' : 'Train journey') + '</h3><small class="muted">' + (next && next.status === 'boarding' ? esc(next.subjectId ? C.subjectName(S, next.subjectId) : '') + ' · ' + next.minutes + ' min' : 'Study, coding, NEA or anything: pick a destination and how long') + '</small></div></div>' +
-        '<div class="actions">' + (next && next.status === 'boarding' ? btn('Check in', 'checkIn', { k: next.key, s: next.subjectId, m: next.minutes }, 'primary') : btn('Board a train', 'checkIn', {}, 'primary')) + btn('Other timer', 'timerStart', {}, 'ghost') + '</div></section>';
+        '<div class="actions">' + (next && next.status === 'boarding' ? btn('Check in', 'checkIn', { k: next.key, s: next.subjectId, m: next.minutes }, 'primary') : btn('Board a train', 'checkIn', {}, 'primary')) + btn('Other timer', 'timerStart', {}, 'ghost') + btn('Log a past journey', 'pastJourney', {}, 'ghost') + '</div></section>';
     }
     return h;
   }
@@ -4121,6 +4139,28 @@ body.riding #nav{display:none}
     else if (p.kind === 'arriving') say();
     else if (p.kind === 'arrived') { snd.chime('arrive'); setTimeout(say, delay); }
   }
+  // ---------- log a journey done earlier (marked as logged afterwards in History)
+  function pastJourneySheet() {
+    const sa = studyActivity(), kinds = activeActs().filter((x) => x.kind === 'duration' && x.unit === 'minutes' && !['anki', 'exercise'].includes(x.id));
+    const act = sa ? sa.id : (kinds[0] || {}).id, subs = activeSubjects();
+    const radio = (name, value, label, on) => '<label class="rc"><input type="radio" name="' + name + '" value="' + esc(value) + '"' + (on ? ' checked' : '') + '><span>' + label + '</span></label>';
+    const body = '<p class="hint">For a journey you did earlier, or before the app. It counts like one: points, the stamp (full journeys only), achievements and the weekly review. It shows as logged afterwards in History.</p>' +
+      dateField('Date', 'date') +
+      '<div class="lbl">What were you doing?</div><div class="rcs">' + kinds.map((x) => radio('act', x.id, esc(x.name), x.id === act)).join('') + '</div>' +
+      '<div class="pjsub">' + select('Subject', 'subjectId', [['', 'None']].concat(subs.map((x) => [x.id, x.name])), (subs[0] || {}).id || '') + '</div>' +
+      '<div class="lbl">Destination</div><div class="rcs">' + CITY_KEYS.filter((k) => C.CITIES[k]).map((k, i) => { const c = C.CITIES[k]; return radio('dest', k, '<b class="' + langCls(c.lang) + '">' + esc(c.local) + '</b>' + (c.local !== c.name ? '<em>' + esc(c.name) + '</em>' : ''), i === 0); }).join('') + radio('dest', 'custom', 'Somewhere else', false) + '</div>' +
+      '<label class="f" id="pjcustom" style="display:none"><span>Place</span><input name="destName" placeholder="Any town or city" maxlength="40"></label>' +
+      numField('Riding minutes (not counting station breaks)', 'minutes', 50, 'min="5" max="240" required') +
+      check('I did the full journey (collect the stamp)', 'full', true) + field('Note (optional)', 'note', '', 'text', 'maxlength="300"');
+    openSheet('Log a past journey', body, async (f) => {
+      const dest = f.dest === 'custom' ? { name: (f.destName || '').trim() } : { key: f.dest };
+      if (f.dest === 'custom' && !dest.name) throw new Error('Type a place, or pick one of the cities.');
+      return !!(await call('journeyPast', { date: f.date, activityId: f.act, subjectId: f.subjectId, dest, minutes: Number(f.minutes), full: !!f.full, note: f.note }));
+    }, { label: 'Log journey' });
+    const form = $('sf'), showSub = () => { const a = A((form.querySelector('input[name=act]:checked') || {}).value); form.querySelector('.pjsub').style.display = a && (a.subjectPrompt || a.countsAsStudy) ? '' : 'none'; };
+    form.addEventListener('change', (e) => { if (e.target.name === 'act') showSub(); if (e.target.name === 'dest') $('pjcustom').style.display = e.target.value === 'custom' ? 'block' : 'none'; });
+    showSub();
+  }
   // ---------- scene viewer: any place, time of day, weather and motion; no timer, announcements or logging
   let viewScene = null;
   const VIEW = { city: 'tokyo', tod: 'live', weather: 'clear', motion: 'moving', sound: false };
@@ -4265,7 +4305,7 @@ body.riding #nav{display:none}
   function passportCard() {
     if (!hasTrain()) return '';
     const st = C.passportStats(S);
-    let h = '<div class="sec"><h2>Passport</h2></div><section class="card">';
+    let h = '<div class="sec"><h2>Passport</h2>' + btn('+ Past journey', 'pastJourney', {}, 'chip') + '</div><section class="card">';
     if (!st.places.length) return h + '<p class="muted">No stamps yet. Finish a full journey to collect your first.</p></section>';
     const trips = S.ledger.filter((x) => x.trip && C.isLive(S, x)), km = Math.round(trips.reduce((a, x) => a + (x.qty || 0), 0) * 200 / 60);
     h += '<div class="row small"><span><b>' + st.places.length + '</b> places · <b>' + st.stamps + '</b> stamps · <b>' + km.toLocaleString('en-GB') + '</b> km travelled</span></div><div class="stamps">';

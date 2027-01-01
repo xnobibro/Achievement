@@ -1638,6 +1638,23 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
       return { msg: 'On the big screen: ' + (dest.local !== dest.name ? dest.local + ' ' : '') + dest.name + ' · ' + planned + ' min' };
     },
     remoteClear(s) { s.remote = null; return { msg: 'Cleared' }; },
+    // A journey done earlier (before the app, or without a timer): logged like one, marked as logged afterwards
+    journeyPast(s, a, now) {
+      const today = dayKey(now), date = String(a.date || today);
+      if (!isDay(date) || date > today) fail('Choose today or a past date.');
+      if (diffDays(date, today) > 366) fail('Past journeys can go back up to a year.');
+      const act0 = activity(s, a.activityId || 'study'); if (!act0 || act0.archived || act0.kind !== 'duration') fail('Choose a minutes-based activity.');
+      const mins = Math.round(num(a.minutes)); if (!(mins >= 5 && mins <= 240)) fail('Enter the riding minutes, between 5 and 240.');
+      const study = !!act0.subjectPrompt || act0.countsAsStudy;
+      if (study && a.subjectId && !subject(s, a.subjectId)) fail('Unknown subject.');
+      const dest = cityOf(a.dest || {}); if (!dest) fail('Choose a destination, or type a place.');
+      const r = logActivity(s, { activityId: act0.id, qty: mins, subjectId: study ? (a.subjectId || '') : '', date, source: 'train', note: String(a.note || '').slice(0, 300), key: 'past:' + uid('pj'), allowArchived: true }, now);
+      const full = !!a.full;
+      r.txn.trip = { dest: { key: dest.key, name: dest.name, local: dest.local, reading: dest.reading, lang: dest.lang }, no: 'PAST', planned: mins, full, checklist: [], past: true };
+      if (full) s.passport.push({ key: dest.key, name: dest.name, local: dest.local, reading: dest.reading, date, subjectId: study ? (a.subjectId || '') : '', minutes: mins, txn: r.txn.id });
+      const place = (dest.local !== dest.name ? dest.local + ' ' : '') + dest.name;
+      return { msg: 'Past journey logged: ' + place + ' · ' + mins + ' min' + (full ? ' · new stamp' : '') + ' · +' + fmt(r.txn.points) + ' P' + (r.capped ? ' (daily cap reached)' : ''), stamp: full };
+    },
     journeyLog(s, a, now) {
       const id = String(a.id || '').slice(0, 40); if (!/^[a-z0-9]{6,40}$/i.test(id)) fail('That code is not from the big screen.');
       if (s.remote && s.remote.id === id) s.remote = null;
