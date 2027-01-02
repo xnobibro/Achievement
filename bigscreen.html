@@ -16,6 +16,8 @@ button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px
 .win .wpane .refl{position:absolute;inset:0;background:linear-gradient(100deg,rgba(255,255,255,0) 0 52%,rgba(255,255,255,.06) 52% 60%,rgba(255,255,255,0) 60% 66%,rgba(255,255,255,.045) 66% 69%,rgba(255,255,255,0) 69%)}
 .win canvas{width:100%;height:100%;object-fit:cover;image-rendering:pixelated;border-radius:16px;background:#000}
 .tap{position:absolute;top:24px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.6);padding:8px 14px;border-radius:999px;font-size:14px}
+.plan{background:rgba(255,255,255,.06);border-radius:16px;padding:12px 16px;margin:14px 0}.plan .ph{font-weight:700;margin-bottom:6px}.plan .ph .ok{color:#7fe3b8;font-weight:600;margin-left:6px}.prow{display:grid;grid-template-columns:64px 1fr auto;gap:12px;align-items:center;padding:7px 0;border-top:1px solid rgba(255,255,255,.08)}.prow small{color:#9fb0c0}.prow.past{opacity:.45}.prow.next b{color:#7fe3b8}.prow em{font-style:normal;font-size:13px;color:#9fb0c0}.prow button{padding:7px 14px}
+.wotd{position:absolute;left:28px;top:28px;z-index:2;background:rgba(8,10,18,.66);backdrop-filter:blur(8px);border-radius:16px;padding:10px 14px;min-width:200px;max-width:36%;color:#fff}.wotd.fresh{animation:wfade .8s}@keyframes wfade{from{opacity:0;transform:translateY(-6px)}}.wotd .wh{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9fb0c0;margin-bottom:4px}.wotd .wh small{text-transform:none;letter-spacing:0;opacity:.7;margin-left:6px}.wotd .wr{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:baseline;padding:4px 0;cursor:pointer;outline:none}.wotd .wl{font-size:11px;color:#9fb0c0;grid-row:span 2}.wotd .wr b{font-size:30px;line-height:1.15;font-weight:600}.wotd .wa{grid-column:2;font-size:14px;color:#dbe4ee;filter:blur(6px);opacity:.55;transition:filter .25s,opacity .25s}.wotd .wa i{font-style:normal;color:#ffd27a}.wotd .wr:hover .wa,.wotd .wr:focus .wa,.wotd .wr.show .wa{filter:none;opacity:1}
 .subt{position:absolute;left:8%;right:8%;bottom:34px;padding:12px 18px;border-radius:16px;background:rgba(8,10,18,.74);text-align:center;opacity:0;transition:opacity .4s;pointer-events:none}.subt.on{opacity:1}
 .subt .s-main{font-size:34px;font-weight:700;line-height:1.75}.subt.zh .s-main{line-height:1.35}.subt rt{font-size:.5em;color:#cfe4ff}.subt .s-py{font-size:24px;color:#cfe4ff}.subt .s-en{font-size:20px;color:rgba(255,255,255,.85)}
 .ja{font-family:"Hiragino Sans","Yu Gothic","Meiryo","Noto Sans CJK JP",sans-serif}.zh{font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
@@ -3375,11 +3377,21 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
   let J = null; try { J = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { J = null; }
   const prefs = load(PREF, { volume: 0.5, sound: true, voice: true, langs: { ja: true, zh: true, fr: true, es: true }, subject: '', length: 55, weather: 'clear', dest: 'tokyo', activity: 'study', mix: { train: 1, weather: 1, voice: 1, chimes: 1 } });
   prefs.mix = Object.assign({ train: 1, weather: 1, voice: 1, chimes: 1 }, prefs.mix || {});
+  prefs.wotd = Object.assign({ on: true, cn: true, jp: true }, prefs.wotd || {});
   const ACTS = [['study', 'Study'], ['coding', 'Coding'], ['reading', 'Reading'], ['focus', 'Focus (NEA, projects, anything)']];
   const savePrefs = () => localStorage.setItem(PREF, JSON.stringify(prefs));
   const saveJ = () => { if (J) localStorage.setItem(KEY, JSON.stringify(J)); else localStorage.removeItem(KEY); };
   const ORDER = ['london', 'derby', 'naples', 'barcelona', 'newyork', 'paris', 'rio', 'lagos', 'abuja', 'ypres', 'newforest', 'tokyo', 'kyoto', 'osaka', 'hakuba', 'seoul', 'shanghai', 'beijing', 'chongqing', 'hongkong', 'space'];
-  const SUBJECTS = ['Maths', 'Biology', 'Chemistry', 'Physics', 'English Literature', 'English Language', 'Geography', 'History', 'Computer Science', 'Engineering', 'Mandarin', 'French', 'Spanish'];
+  // a timetable sent from the phone (Settings → Big screen → Copy link with my timetable); it stays on this computer
+  const TT_KEY = 'ach-bigscreen-tt';
+  (function takeTimetable() {
+    const m = /#tt=([^&]+)/.exec(location.hash || ''); if (!m) return;
+    try { const d = JSON.parse(decodeURIComponent(escape(atob(m[1])))); if (d && Array.isArray(d.tt)) { localStorage.setItem(TT_KEY, JSON.stringify(d)); window.__ttNew = true; } } catch (e) { }
+    history.replaceState(null, '', location.pathname);
+  })();
+  const TT = (() => { try { return JSON.parse(localStorage.getItem(TT_KEY) || 'null'); } catch (e) { return null; } })();
+  const SUBJECTS0 = ['Maths', 'Biology', 'Chemistry', 'Physics', 'English Literature', 'English Language', 'Geography', 'History', 'Computer Science', 'Engineering', 'Mandarin', 'French', 'Spanish'];
+  const SUBJECTS = TT && Array.isArray(TT.subjects) && TT.subjects.length ? TT.subjects : SUBJECTS0;
   const pad2 = (n) => String(n).padStart(2, '0'), clock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + pad2(s % 60); };
   const hm = (d) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const timerOf = () => ({ mode: 'train', startedAt: J.start, pausedAt: J.pausedAt || null, pausedMs: J.pausedMs || 0, targetMin: J.planned, work: 25, brk: 5, trip: { dest: J.dest } });
@@ -3388,7 +3400,7 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
   // ---------- setup
   function setup() {
     stopRide();
-    $('app').innerHTML = '<div class="bs-setup"><h1>🚆 Big screen</h1><p class="muted">Ride on this screen while you study. When you arrive, scan the code with your iPhone to log it in Achievement.</p>' +
+    $('app').innerHTML = '<div class="bs-setup"><h1>🚆 Big screen</h1><p class="muted">Ride on this screen while you study. When you arrive, scan the code with your iPhone to log it in Achievement.</p>' + planCard() +
       '<div class="lbl">What are you doing?</div><div class="row chips">' + ACTS.map(([k, l]) => '<button class="act' + (k === prefs.activity ? ' on' : '') + '" data-a="' + k + '">' + l + '</button>').join('') + '</div>' +
       '<label class="f" id="sbw"' + (prefs.activity === 'study' ? '' : ' style="display:none"') + '><span>Subject</span><input id="sb" list="sbl" value="' + esc(prefs.subject) + '" placeholder="e.g. Physics (must match a subject in Achievement)"><datalist id="sbl">' + SUBJECTS.map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist></label>' +
       '<label class="f"><span>This trip I will (optional)</span><input id="tk" placeholder="e.g. 2 exam questions on circuits"></label>' +
@@ -3406,6 +3418,7 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
     const choose = (b) => { lens.forEach((x) => x.classList.remove('on')); b.classList.add('on'); const custom = b.dataset.m === 'custom'; lc.style.display = custom ? 'block' : 'none'; if (custom) lc.focus(); else { prefs.length = Number(b.dataset.m); } $('lerr').textContent = ''; };
     lens.forEach((b) => b.onclick = () => choose(b));
     lc.oninput = () => { const cb = document.querySelector('.len[data-m=custom]'); if (!cb.classList.contains('on')) choose(cb); };
+    document.querySelectorAll('.pb').forEach((x) => x.onclick = () => { const r = TT.tt[Number(x.dataset.i)]; prefs.activity = 'study'; if (r[2] !== '*') prefs.subject = r[2]; prefs.length = Number(r[3]); savePrefs(); setup(); const s = $('sb'); if (r[2] === '*') { s.value = ''; s.focus(); s.placeholder = 'Weakest subject: type which one'; } else $('go').scrollIntoView({ block: 'center' }); });
     $('go').onclick = () => {
       if (document.querySelector('.len[data-m=custom]').classList.contains('on')) { const v = Number($('lc').value); if (!(v >= 5 && v <= 240)) { $('lerr').textContent = 'Type between 5 and 240 minutes.'; $('lc').focus(); return; } prefs.length = Math.round(v); }
       prefs.subject = $('sb').value.trim(); document.querySelectorAll('[data-l]').forEach((c) => { prefs.langs[c.dataset.l] = c.checked; }); savePrefs();
@@ -3417,6 +3430,20 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
     };
   }
 
+  // today's sessions from the timetable, with a button that fills in the subject and length
+  function planCard() {
+    if (!TT) return '<div class="plan muted small">Tip: on your phone, Settings → Revision → Big screen → <b>Copy link with my timetable</b>, then open that link here to see today\'s plan.</div>';
+    const now = new Date(), dow = now.getDay(), nowM = now.getHours() * 60 + now.getMinutes(), startM = (r) => { const [h, m] = r[1].split(':').map(Number); return h * 60 + m; };
+    const rows = TT.tt.map((r, i) => ({ r, i })).filter((x) => x.r[0] === dow).sort((a, b) => (a.r[1] < b.r[1] ? -1 : 1));
+    const endM = (r) => startM(r) + Number(r[3]);
+    const next = rows.find((x) => endM(x.r) > nowM);
+    const day = now.toLocaleDateString('en-GB', { weekday: 'long' });
+    if (!rows.length) return '<div class="plan"><div class="ph">Today\'s plan · ' + day + '</div><div class="muted">No sessions on your timetable today. Ride anyway, or rest.</div></div>';
+    return '<div class="plan"><div class="ph">Today\'s plan · ' + day + (window.__ttNew ? ' <small class="ok">timetable linked ✓</small>' : '') + '</div>' + rows.map((x) => {
+      const r = x.r, past = endM(r) <= nowM, isNext = next && next.i === x.i, live = isNext && startM(r) <= nowM;
+      return '<div class="prow' + (past ? ' past' : '') + (isNext ? ' next' : '') + '"><b class="mono">' + r[1] + '</b><span>' + (r[2] === '*' ? 'Weakest subject' : esc(r[2])) + ' <small>' + r[3] + ' min</small></span>' + (past ? '<em>done or missed</em>' : '<button class="pb' + (isNext ? ' primary' : ' ghost') + '" data-i="' + x.i + '">' + (live ? 'Board now' : isNext ? 'Next · Board' : 'Board') + '</button>') + '</div>';
+    }).join('') + '</div>';
+  }
   // ---------- announcements (same wording as the phone)
   const ruby = (k, kana) => kana ? '<ruby>' + esc(k) + '<rt>' + esc(kana) + '</rt></ruby>' : esc(k);
   const VOICE = { ja: 'ja-JP', zh: 'zh-CN', fr: 'fr-FR', es: 'es-ES', en: 'en-GB' };
@@ -3458,11 +3485,30 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
     if (!snd.has('loop')) { try { const r = await fetch('sounds/train-loop.mp3'); const b = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); snd.load('loop', btoa(s)); } catch (e) { } }
     snd.setVolume(prefs.volume); snd.setOn(true); snd.start(() => (scene ? scene.speed() : 0)); snd.rain(J && J.weather === 'storm' ? 1.7 : J && J.weather === 'rain' ? 1 : 0);
   }
+  // ---- Word of the Day on the window: a Chinese and a Japanese word, a new pair at the start and at each station stop.
+  // The reading and meaning stay hidden until you hover or click, so you can test yourself first.
+  let WORDS = null, wordsAsked = false, wotdKey = '';
+  function loadWords() { if (wordsAsked) return; wordsAsked = true; fetch('words.json').then((r) => r.json()).then((w) => { WORDS = w; wotdKey = ''; }).catch(() => { wordsAsked = false; }); }
+  function showWords(info) {
+    const box = $('wotd'); if (!box) return;
+    if (!prefs.wotd.on) { if (wotdKey !== 'off') { wotdKey = 'off'; box.style.display = 'none'; } return; }
+    loadWords(); if (!WORDS) return;
+    const n = info.segs.filter((x) => x.kind === 'stop' && info.mins >= x.from).length, key = J.id + ':' + n;
+    if (key === wotdKey) return; wotdKey = key;
+    const seed = J.id.split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7), pick = (list, salt) => list[(seed + n * 7919 + salt) % list.length];
+    const rows = [];
+    if (prefs.wotd.cn && WORDS.cn && WORDS.cn.length) { const w = pick(WORDS.cn, 0); rows.push(['中文', 'zh', w[0], w[1], w[2]]); }
+    if (prefs.wotd.jp && WORDS.jp && WORDS.jp.length) { const w = pick(WORDS.jp, 104729); rows.push(['日本語', 'ja', w[0], w[1] !== w[0] ? w[1] : '', w[2]]); }
+    box.style.display = rows.length ? '' : 'none';
+    box.innerHTML = '<div class="wh">Word of the Day <small>hover to check</small></div>' + rows.map((r) => '<div class="wr" tabindex="0"><span class="wl">' + r[0] + '</span><b class="' + r[1] + '">' + esc(r[2]) + '</b><span class="wa">' + (r[3] ? '<i>' + esc(r[3]) + '</i> · ' : '') + esc(r[4]) + '</span></div>').join('');
+    box.querySelectorAll('.wr').forEach((el) => { el.onclick = (e) => { e.stopPropagation(); el.classList.toggle('show'); }; });
+    box.classList.remove('fresh'); void box.offsetWidth; box.classList.add('fresh');
+  }
   function ride(fresh) {
     stopRide();
     const d = J.dest, city = C.CITIES[d.key] || {};
     $('app').innerHTML = '<div class="bs-ride"><div class="lcd"><div><div class="nx" id="nx"></div><div class="nm"><span id="nm" class="' + (d.lang === 'ja' ? 'ja' : d.lang === 'zh' ? 'zh' : '') + '"></span><i id="rd"></i></div></div><div class="mins"><span id="rl">Arrives</span><b id="arr"></b></div></div>' +
-      '<div class="win"><canvas id="cv"></canvas><div class="wpane"><div class="blind"><i></i></div><div class="wbar"><b></b></div><div class="seal"></div><div class="refl"></div></div><div class="subt" id="subt"></div><div class="tap" id="tap">Click anywhere for sound</div></div>' +
+      '<div class="win"><canvas id="cv"></canvas><div class="wpane"><div class="blind"><i></i></div><div class="wbar"><b></b></div><div class="seal"></div><div class="refl"></div></div><div class="subt" id="subt"></div><div class="wotd" id="wotd"></div><div class="tap" id="tap">Click anywhere for sound</div></div>' +
       '<div class="panel"><div class="ph" id="ph"></div><div class="big" id="tm"></div><div class="track" id="tr"></div><div class="info" id="inf"></div>' +
       '<div class="acts" id="acts"></div></div></div>';
     const stops = city.stops || [['Central', '', 'Central']];
@@ -3491,12 +3537,13 @@ if (typeof module !== 'undefined') module.exports = { makeQR };
       $('rl').textContent = info.phase === 'stop' ? 'Break' : 'Arrives'; $('arr').textContent = info.phase === 'stop' ? clock(info.stopRemaining) : hm(end);
       $('ph').textContent = info.paused ? 'Holding at a signal · paused' : ({ depart: 'Departing', cruise: 'Cruising', stop: 'Station stop · 5 min break', arriving: 'Arriving soon', arrived: 'Arrived' })[info.phase];
       $('tm').textContent = info.arrived ? '0:00' : clock(info.phase === 'stop' ? info.stopRemaining : info.remaining);
+      showWords(info);
       $('tr').innerHTML = '<div class="rail"></div><div class="done" style="width:' + Math.round(info.pct * 100) + '%"></div>' + info.segs.filter((x) => x.kind === 'stop').map((x) => '<div class="stp' + (info.mins >= x.from ? ' past' : '') + '" style="left:' + (x.from / info.planned * 100) + '%"></div>').join('') + '<div class="trn" style="left:' + Math.round(info.pct * 100) + '%">🚆</div>';
       $('inf').innerHTML = (J.subject ? '<b>' + esc(J.subject) + '</b> · ' : '') + info.credit + ' min studied' + (J.task ? ' · ' + esc(J.task) : '') + ' · ' + ({ clear: '☀️', rain: '🌧', storm: '⛈', fog: '🌫', snow: '❄️' })[J.weather || 'clear'];
       const acts = info.arrived ? 'arr' : info.paused ? 'p' : 'r';
-      if (acts !== lastActs) { lastActs = acts; $('acts').innerHTML = info.arrived ? '<button class="primary" id="fin">Collect your stamp</button>' : (info.paused ? '<button class="primary" id="res">▶ Resume</button>' : '<button id="pau">⏸ Pause</button>') + '<button id="off">Get off early</button><button id="can" class="ghost">✕ Cancel</button><button id="fs" class="ghost">⛶ Full screen</button><button id="ph" class="ghost" title="Show this journey on your phone">📱</button><button id="mx" class="ghost" title="Volume of each sound">🎚</button><button id="snd" class="ghost">' + (prefs.sound ? '🔊' : '🔇') + '</button>';
+      if (acts !== lastActs) { lastActs = acts; $('acts').innerHTML = info.arrived ? '<button class="primary" id="fin">Collect your stamp</button>' : (info.paused ? '<button class="primary" id="res">▶ Resume</button>' : '<button id="pau">⏸ Pause</button>') + '<button id="off">Get off early</button><button id="can" class="ghost">✕ Cancel</button><button id="wd" class="ghost" title="Word of the Day on the window">字</button><button id="fs" class="ghost">⛶ Full screen</button><button id="ph" class="ghost" title="Show this journey on your phone">📱</button><button id="mx" class="ghost" title="Volume of each sound">🎚</button><button id="snd" class="ghost">' + (prefs.sound ? '🔊' : '🔇') + '</button>';
         const on = (id, fn) => { const b = $(id); if (b) b.onclick = (e) => { e.stopPropagation(); fn(); }; };
-        on('ph', phoneCode); on('mx', mixBox); on('pau', pause); on('res', resume); on('off', () => finish(false)); on('fin', () => finish(true)); on('fs', fullscreen);
+        on('ph', phoneCode); on('mx', mixBox); on('pau', pause); on('res', resume); on('off', () => finish(false)); on('fin', () => finish(true)); on('fs', fullscreen); on('wd', () => { prefs.wotd.on = !prefs.wotd.on; savePrefs(); wotdKey = ''; draw(); });
         on('can', () => { if (confirm('Cancel this journey? Nothing will be logged.')) { J = null; saveJ(); setup(); } });
         on('snd', () => { prefs.sound = !prefs.sound; savePrefs(); if (prefs.sound) startSound(); else if (window.TrainSound) window.TrainSound.stop(); lastActs = ''; draw(); }); }
       scene.set({ moving: !info.paused && !info.arrived, stop: sign, slow: info.phase === 'arriving' || info.phase === 'depart' });

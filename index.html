@@ -87,6 +87,23 @@ fieldset{border:1px solid var(--line);border-radius:14px;margin:10px 0;padding:4
 #ride .vchip{flex:none;padding:8px 12px;border-radius:999px;background:rgba(255,255,255,.08);color:#e8edf2;font-weight:600;font-size:14px;white-space:nowrap}#ride .vchip em{font-style:normal;opacity:.6;font-weight:500;margin-left:4px;font-size:12px}
 #ride .vchip.on{background:#6f9dff;color:#fff}#ride .vpanel .lbl{margin:10px 2px 6px;color:#aab6c4;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
 .mixrow{margin:14px 0}.mixrow span{display:flex;justify-content:space-between}.mixrow input[type=range]{width:100%}
+#ride .rfull{position:absolute;right:20px;top:20px;z-index:3;width:38px;height:38px;border-radius:50%;border:0;background:rgba(10,14,20,.55);color:#fff;font-size:18px;line-height:1;padding:0;backdrop-filter:blur(6px)}
+#ride .rhud{display:none}
+@media (min-width:600px){#ride.on .win{max-width:none;margin:0 auto;width:calc(100% - 24px)}#ride.on .sill{max-width:none;margin:-4px auto 0;width:calc(100% - 44px)}#ride.on .lcd,#ride.on .panel,#ride.on .racts,#ride.on .rsound{max-width:900px;margin-left:auto;margin-right:auto}#ride.on .panel{margin-top:16px}}
+@media (min-width:600px) and (orientation:landscape){#ride.on .win{width:min(calc(100% - 24px),calc((100vh - 150px) * 2.4))}#ride.on .sill{width:min(calc(100% - 44px),calc((100vh - 150px) * 2.4 - 20px))}}
+#ride.full{padding:0;overflow:hidden;background:#000}
+#ride.full>*:not(.win){display:none}
+#ride.full.on .win{position:fixed;inset:0;margin:0;width:auto;max-width:none;border-radius:0;padding:0;background:#000;box-shadow:none}
+#ride.full canvas{width:100%;height:100%;aspect-ratio:auto!important;border-radius:0;object-fit:cover}
+#ride.full .glare,#ride.full .wpane{inset:0;border-radius:0}
+#ride.full .rfull{top:calc(14px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right))}
+#ride.full .rhud{display:flex;position:absolute;left:calc(16px + env(safe-area-inset-left));bottom:calc(16px + env(safe-area-inset-bottom));z-index:3;align-items:center;gap:10px;background:rgba(10,14,20,.55);backdrop-filter:blur(6px);border-radius:14px;padding:8px 12px;color:#fff}
+#ride.full .rhud b{font-size:22px}#ride.full .rhud span{font-size:13px;color:#cfd8e4}#ride.full .rhud button{background:#1f9e74;color:#fff;border:0;border-radius:10px;padding:6px 10px;font-weight:700}
+#ride.full .rsubt{bottom:calc(74px + env(safe-area-inset-bottom))}
+button.mini{font:inherit;color:inherit;cursor:pointer;text-align:center}
+.srow{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.srow small{display:block;color:var(--muted);font-size:12px}.srow .sr2{text-align:right}.srow .sr2 span{display:block;font-size:13px}
+.stamphead{display:flex;gap:16px;align-items:center;margin-bottom:12px}.bigstamp{width:96px;height:96px;border-radius:50%;border:3px double #b3262e;color:#b3262e;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-8deg);flex:none}.bigstamp b{font-size:20px}.bigstamp small{font-size:10px}
+.pmap{display:block;width:100%;border-radius:12px;margin:10px 0 8px;image-rendering:pixelated;cursor:pointer}.pin{display:inline-block;width:9px;height:9px;border-radius:50%;background:rgba(150,160,170,.6);vertical-align:middle}.pin.on{background:#e0413a;box-shadow:0 0 0 1.5px #fff}
 /* ---- train journeys ---- */
 .ja{font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans CJK JP",var(--font)}
 .zh{font-family:"PingFang SC","Noto Sans CJK SC",var(--font)}
@@ -3585,7 +3602,14 @@ body.riding #nav{display:none}
       const url = BIG_URL;
       openSheet('Big screen', '<p class="hint">Open this link on a computer, ideally on a second monitor, and ride there while you study. When you arrive it shows a QR code: scan it with your phone camera to log the journey here. Nothing on the computer changes your data.</p>' +
         '<pre class="pre" style="white-space:pre-wrap;word-break:break-all">' + esc(url) + '</pre><div class="actions">' + btn('Copy link', 'copyBig', {}, 'primary') + (WEB ? btn('Open here', 'openBig', {}, 'ghost') : '') + '</div>' +
+        '<h3>Today\'s plan on the big screen</h3><p class="hint">The computer can\'t see your timetable. This link carries it (your session times and subject names, nothing else), so the big screen shows today\'s sessions with a one-tap Board button. Open it on the computer once; copy it again after you change your timetable.</p><div class="actions">' + btn('Copy link with my timetable', 'copyBigTT', {}, 'ghost') + '</div>' +
         '<p class="hint">On the computer: pick a subject (it must match one of your subjects), a destination and how long, then Board the train. Press F for full screen and Space to pause.</p>');
+    },
+    copyBigTT: async () => {
+      const tt = ((S.settings.train || {}).timetable || []).map((x) => [x.dow, x.time, x.subjectId === 'weakest' ? '*' : C.subjectName(S, x.subjectId), x.minutes]);
+      if (!tt.length) return toast('Your timetable is empty. Add sessions in Settings → Revision timetable first.');
+      const url = BIG_URL + '#tt=' + btoa(unescape(encodeURIComponent(JSON.stringify({ v: 1, tt, subjects: activeSubjects().map((x) => x.name) }))));
+      if (WEB) { try { await navigator.clipboard.writeText(url); toast('Copied. Open it on the computer.', 'ok'); } catch (e) { toast(url); } } else await call('copyText', { text: url });
     },
     copyBig: async () => { if (WEB) { try { await navigator.clipboard.writeText(BIG_URL); toast('Copied', 'ok'); } catch (e) { toast(BIG_URL); } } else await call('copyText', { text: BIG_URL }); },
     openBig: () => { location.href = BIG_URL; },
@@ -3656,6 +3680,9 @@ body.riding #nav{display:none}
     review: (d) => { reviewWeek = d.w; render(); },
     remoteClear: () => call('remoteClear'),
     pastJourney: () => pastJourneySheet(),
+    rideFullOff: () => rideFull(false),
+    stampInfo: (d) => stampSheet(d.k),
+    mapView: (d) => { mapView = d.v; render(); },
     sceneViewer: () => openViewer(),
     openReview: (d) => { reviewWeek = d.w; tab = 'stats'; render(); setTimeout(() => { const el = document.querySelector('.review'); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 60); },
     gradeDay: (d) => gradeDaySheet(d.d),
@@ -3965,7 +3992,7 @@ body.riding #nav{display:none}
     const t = S.timer; if (!t || t.mode !== 'train' || !t.trip) return;
     const d = t.trip.dest, root = $('ride');
     root.innerHTML = '<div class="lcd"><div><div class="nx" id="rnx"></div><div class="nm"><span class="' + langCls(d.lang) + '" id="rnm"></span><i id="rrd"></i></div></div><div class="mins"><span id="rrl">Arrives</span><b id="rarr"></b></div></div>' +
-      '<div class="win"><canvas id="rcv"></canvas><div class="glare"></div>' + '<div class="wpane"><div class="blind"><i></i></div><div class="wbar"><b></b></div><div class="seal"></div><div class="refl"></div></div>' + '<div class="rsubt" id="rsubt" aria-live="polite"></div></div><div class="sill"><span class="cup"></span></div>' +
+      '<div class="win"><canvas id="rcv"></canvas><div class="glare"></div>' + '<div class="wpane"><div class="blind"><i></i></div><div class="wbar"><b></b></div><div class="seal"></div><div class="refl"></div></div>' + '<div class="rsubt" id="rsubt" aria-live="polite"></div><button type="button" class="rfull" id="rfull" title="Full screen" aria-label="Full screen">⛶</button><div class="rhud" id="rhud"></div></div><div class="sill"><span class="cup"></span></div>' +
       '<div class="panel"><div class="row end"><div><div class="phase" id="rph"></div><div class="bigt mono" id="rtm"></div></div><div class="rsub" id="rsb"></div></div>' +
       '<div class="track" id="rtr"></div><div class="ends"><span>Desk</span><span class="' + langCls(d.lang) + '">' + esc(d.local) + '</span></div>' +
       '<div class="tasks">' + (t.trip.topic ? '<div class="rtopic">Topic: ' + esc(t.trip.topic.name) + '</div>' : '') + (t.trip.checklist || []).map((x) => '<div>☐ ' + esc(x) + '</div>').join('') + '</div></div>' +
@@ -3982,7 +4009,13 @@ body.riding #nav{display:none}
       return null;
     };
     const info0 = C.timerInfo(t, Date.now());
-    rideScene = window.TrainScene ? window.TrainScene.mount($('rcv'), { city: d.key || 'custom', lang: d.lang, weather: t.trip.weather || 'clear', stop: stopFor(info0), moving: false, seed: (t.id || 'x').split('').reduce((a, c) => a + c.charCodeAt(0), 7) }) : null;
+    // the window widens to fit the screen: an iPad, a phone turned sideways, or full screen
+    const sceneOpts = { city: d.key || 'custom', lang: d.lang, weather: t.trip.weather || 'clear', stop: stopFor(info0), moving: false, seed: (t.id || 'x').split('').reduce((a, c) => a + c.charCodeAt(0), 7) };
+    const wideFor = () => { const cv = $('rcv'); if (!cv) return 0; const box = cv.parentElement.getBoundingClientRect(), pad = root.classList.contains('full') ? 0 : 22, w = box.width - pad, h = root.classList.contains('full') ? box.height : 0; if (h > 0) return Math.round(132 * w / h) + 1; return w >= 600 ? Math.min(360, Math.round(132 * Math.min(2.4, w / Math.max(300, innerHeight * 0.55)))) : 0; };
+    const mountScene = () => { if (!window.TrainScene) return null; if (rideScene) rideScene.destroy(); const wide = wideFor(); sceneOpts.wide = wide || undefined; sceneOpts.stop = stopFor(C.timerInfo(S.timer || t, Date.now())); const cv = $('rcv'); cv.style.aspectRatio = (wide || 192) + '/132'; return window.TrainScene.mount(cv, sceneOpts); };
+    rideScene = mountScene(); rideRemount = () => { rideScene = mountScene(); };
+    let rz = 0; window.onresize = () => { clearTimeout(rz); rz = setTimeout(() => { if ($('ride').classList.contains('on') && rideRemount) rideRemount(); }, 250); };
+    $('rfull').onclick = (e) => { e.stopPropagation(); rideFull(!root.classList.contains('full')); };
     let lastActs = '', lastPhase = '', wasHome = info0.ms < 10000;
     soundBar();
     startSound();
@@ -4000,6 +4033,7 @@ body.riding #nav{display:none}
       $('rrl').textContent = info.phase === 'stop' ? 'Break' : 'Arrives'; $('rarr').textContent = info.phase === 'stop' ? clock(info.stopRemaining) : end.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
       $('rph').textContent = info.paused ? 'Holding at a signal · paused' : ({ depart: 'Departing', cruise: 'Cruising', stop: 'Station stop · 5 min break', arriving: 'Arriving soon', arrived: 'Arrived' })[info.phase];
       $('rtm').textContent = info.arrived ? '0:00' : clock(info.phase === 'stop' ? info.stopRemaining : info.remaining);
+      if ($('rhud')) $('rhud').innerHTML = '<b class="mono">' + esc($('rtm').textContent) + '</b><span>' + esc($('rph').textContent) + ' · ' + esc(stop ? stop[0] : d.local) + '</span>' + (info.arrived ? '<button type="button" data-a="rideFullOff">Collect stamp</button>' : '');
       $('rsb').innerHTML = info.arrived ? 'Collect your stamp' : (info.phase === 'stop' ? 'until the train leaves' : 'to arrival') + '<br>' + info.credit + ' min studied';
       $('rtr').innerHTML = '<div class="rail"></div><div class="done" style="width:' + Math.round(info.pct * 100) + '%"></div>' + info.segs.filter((x) => x.kind === 'stop').map((x) => '<div class="stop' + (info.mins >= x.from ? ' past' : '') + '" style="left:' + (x.from / info.planned * 100) + '%"></div>').join('') + '<div class="stop end" style="left:100%"></div><div class="trn" style="left:' + (info.pct * 100) + '%">🚆</div>';
       const acts = info.arrived ? 'arr' : info.paused ? 'paused' : 'run';
@@ -4139,6 +4173,63 @@ body.riding #nav{display:none}
     else if (p.kind === 'arriving') say();
     else if (p.kind === 'arrived') { snd.chime('arrive'); setTimeout(say, delay); }
   }
+  // ---------- passport map: a pixel world map with a pin for each place (land mask made from global-land-mask data)
+  const MAPS = {"world":{"lon0":-180,"lat0":80,"step":2,"cols":180,"rows":69,"bits":"AAAAAAP/+////4AB/gAAAAB8AAAAAAAAAAB9O/4f///4AAZAAAcAAPwAAAAAAAAAD/mvwAf//4AAAAADwAf/4AHAAAAAAAH/3/8AP//gAAAAAODH///+DwAAgD8ACf53/wP//gAAB4AMH///////wAgf////79n4H//AAAf/gr//////////+f//////n+H/wAAA//////////////c///////n+D+A+AB+/f///////////Af/////5k8D8AIAH//////////////Af/////gHgA4AAAP7///////////v4AH4P///wH+AAAAAH8//////////+cAADQD///8H+AAAAGD7/////////8A8AAMAB////v/gAAAfDv/////////4A4AAAAAf///v/wAAAbv///////////AwAAAAAP/////wAAAH////////////AgAAAAAH////+4AAAD///////////9AAAAAAAD////9cAAAD///////////9AAAAAAAD/////AAAAB//7////////5AAAAAAAD////gAAAAf9vwP///////zgAAAAAAD////gAAAAfi/////////+CAAAAAAAD///+AAAAAfCLf///////cCAAAAAAAB///8AAAAAeezf///////mOAAAAAAAB///8AAAAAH/AC///////G8AAAAAAAAf//4AAAAAf/jB///////hgAAAAAAAAP//wAAAAAf//////////gAAAAAAAAAP/4wAAAAA/////f/////gAAAAAAAAAH/AQAAAAB/////v/////AAAAAAAAAAD/AQAAAAD/////3/////gAAAAAAAAAAeA4AAAAD////f/D///+gAAAAAAAAAAfGOAAAAH//////B/z/wAAAAAAAgAAAf8BwAAAD////v+A/h+wAAAAAAAAAAAH8AAAAAD////38A/B/AgAAAAAAAAAAAfgAAAAH/////wAcAfggAAAAAAAAAAAHgAAAAH////+AAcAfgwAAAAAAAAAAABj6AAAD/////wAMAXgYAAAAAAAAAAAA//AAAB/////wAOASAYAAAAAAAAAAAAX/gAAA/////gACAYCYAAAAAAAAAAAAH/8AAAfP///AAABsHAAAAAAAAAAAAAH/+AAAAB///AAAA8OAAAAAAAAAAAAAP/+AAAAD//8AAAAc+0AAAAAAAAAAAAf//wAAAD//4AAAAO+h4AAAAAAAAAAAf//+AAAB//wAAAAOfg/AAAAAAAAAAAf///AAAA//wAAAAGAwfkAAAAAAAAAAP///gAAA//wAAAAB4AHwAAAAAAAAAAP///gAAA//wAAAAAK4DYAAAAAAAAAAH///AAAAf/wAAAAAAAhAAAAAAAAAAAH//+AAAA//4gAAAAABzAAAAAAAAAAAD//+AAAA//5gAAAAAPzgAAAAAAAAAAB//+AAAA//zgAAAAAf/gAAAAAAAAAAAf/8AAAA//DgAAAAA//wAAAAAAAAAAAf/8AAAA//DAAAAAD//4AAAAAAAAAAA//4AAAAf/HAAAAAH//8AAAAAAAAAAA//AAAAAf/DAAAAAH//+AAAAAAAAAAA//AAAAAf+AAAAAAH//+AAAAAAAAAAA//AAAAAP8AAAAAAH//+AAAAAAAAAAA/+AAAAAH4AAAAAAH//+AAAAAAAAAAA/8AAAAAHwAAAAAAH4f8AAAAAAAAAAA/4AAAAACAAAAAAADAP8AAAAAAAAAAB/wAAAAAAAAAAAAAAAD4AEAAAAAAAAB/gAAAAAAAAAAAAAAABQAGAAAAAAAAB+AAAAAAAAAAAAAAAAAwAMAAAAAAAAB8AAAAAAAAAAAAAAAAAQAYAAAAAAAAB4AAAAAAAAAAAAAAAAAABwAAAAAAAAD4AAAAAAAAAAAAAAAAAABgAAAAAAAAD4AAAAAAAAAAAAAAAAAAAAAAAAAAAABwgAAAAAAAAAAAAAAAAAAAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},"europe":{"lon0":-11,"lat0":59,"step":0.5,"cols":68,"rows":48,"bits":"AAEAAH+P/4AQDfAAA+B/8AMBv8AAAAf/ECAH/AAABj/zBwA/gAAD4f8A8AP4AAA/H8APAH/gAAPv4ADwPP4AAB/gAA8H7/AAAcwA4/P+H8AAHzh//z/A/AAF////8/x/4Af/////H8f/gf/////z+H/4H/////88D/8H//////AAP/n//////wAP/n//////8AHgB///////AAAD///////wAAP///////8ABz////////AA/////////wAH////////8AAH////////AAA////////wAAH///////8AAB////////AAAf///+f//wAAH////h//8AAB///v4P//AwAf//w/h//w////jgH8H/8P///wAJ/Af/D///+AGH4B/w////ABg/wH8P///AAID/B/D///AAPAP8fw///gABwA9n4P//wYAcAGA/H//8AAOAAwPx///AAAAAMB8P//gAAACeAfD//4AAAB+ADw//4AAAwHgAcAf8Af//AQADADAB///gAAAAAwD///8AAAAAf7////AAAA"},"asia":{"lon0":99,"lat0":46,"step":0.5,"cols":96,"rows":56,"bits":"////////////+AAA////////////8AYA////////////4AcA////////////wAfK////////////gAf4////////////AB/4//////////+cAD/A//////////4AACGA//////////wAADAA//////////wAABgA//////////gAADgA///////j//AAADwA//////+H/4AAADwA//////8GD4AAADwA//////wID+AAAHgA//////0AD+AAAHAA//////8QD/AAAfAA///////+AfgAG/AA///////4AfgAH/AA///////gAfgAP+AA///////AAfgAv/AA//////+AAfgf/+AA//////+AA8B/7wAA///////gAQD/8AAA///////gAAGewAAA///////wAwf4AAAA///////wAAfQAAAA///////4AAOAAAAA///////8AAOAAAAA///////8AAMAAAAA///////4AAAAAAAA///////6AAAAAAAA///////8AAAAAAAA///////8AAAAAAAA///////8AAAAAAAA///////4AAAAAAAA///////wAAAAAAAA///////gAAAAAAAA///////AAAAAAAAA///////AAAAAAAAA///////AAAAAAAAA//////+AAAAAAAAA//////8cAAAAAAAA//////wcAAAAAAAA//////g4AAAAAAAA//////A4AAAAAAAA/////8A4AAAAAAAA////+AAQAAAAAAAA////8AAAAAAAAAAA///HAAAAAAAAAAAA//8GAAAAAAAAAAAA//4CAAAAAAAAAAAA//wPAAAAAAAAAAAA//wfAAAAAAAAAAAA//weAAAAAAAAAAAA//4MAAAeAAAAAAAA"}};
+  const GEO = { london: [51.51, -0.13], derby: [52.92, -1.48], newforest: [50.82, -1.57], ypres: [50.85, 2.89], paris: [48.86, 2.35], barcelona: [41.39, 2.17], naples: [40.85, 14.27], lagos: [6.52, 3.38], abuja: [9.08, 7.4], newyork: [40.71, -74.01], rio: [-22.91, -43.17], tokyo: [35.68, 139.69], kyoto: [35.01, 135.77], osaka: [34.69, 135.5], hakuba: [36.7, 137.86], seoul: [37.57, 126.98], shanghai: [31.23, 121.47], beijing: [39.9, 116.41], chongqing: [29.56, 106.55], hongkong: [22.32, 114.17] };
+  const MAP_NAMES = { world: 'World', europe: 'Europe', asia: 'East Asia' };
+  // where each label sits, so close places don't overlap: r(ight), l(eft), u(p), d(own)
+  const LDIR = { kyoto: 'l', osaka: 'd', hakuba: 'u', tokyo: 'r', derby: 'r', london: 'd', newforest: 'l', ypres: 'r', paris: 'r', seoul: 'r' };
+  let mapView = 'world', mapPins = [];
+  function mapBits(m) { if (!m._b) { const bin = atob(m.bits); m._b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) m._b[i] = bin.charCodeAt(i); } return m._b; }
+  function mapCard() {
+    if (!hasTrain()) return '';
+    const st = C.passportStats(S), been = new Set(st.places.map((p) => p.key)), spaceOn = been.has('space');
+    return '<div class="sec"><h2>Passport map</h2></div><section class="card"><div class="chips">' + Object.keys(MAP_NAMES).map((k) => '<button type="button" class="chip' + (k === mapView ? ' on' : '') + '" data-a="mapView" data-v="' + k + '">' + MAP_NAMES[k] + '</button>').join('') + '</div>' +
+      '<canvas id="pmap" class="pmap" aria-label="Map of the places you have travelled to"></canvas>' +
+      '<div class="row small muted"><span><i class="pin on"></i> visited · <i class="pin"></i> not yet</span><span>' + (spaceOn ? '🚀 Space ✓' : '🚀 Space: not yet') + '</span></div></section>';
+  }
+  function drawMap() {
+    const cv = $('pmap'); if (!cv) return;
+    const m = MAPS[mapView], bits = mapBits(m), st = C.passportStats(S), count = {}; st.places.forEach((p) => { count[p.key] = p.count; });
+    const cssW = cv.clientWidth || 320, cell = Math.max(1, cssW / m.cols), cssH = Math.round(cell * m.rows), dpr = window.devicePixelRatio || 1;
+    cv.style.height = cssH + 'px'; cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingEnabled = false;
+    g.fillStyle = '#17324a'; g.fillRect(0, 0, cssW, cssH);
+    for (let r = 0; r < m.rows; r++) for (let c = 0; c < m.cols; c++) { const i = r * m.cols + c; if (bits[i >> 3] & (128 >> (i & 7))) { g.fillStyle = ((r + c) & 1) ? '#5f8f5b' : '#5a8857'; g.fillRect(Math.floor(c * cell), Math.floor(r * cell), Math.ceil(cell), Math.ceil(cell)); } }
+    const xy = (ll) => [(ll[1] - m.lon0) / m.step * cell, (m.lat0 - ll[0]) / m.step * cell];
+    mapPins = [];
+    // on the world map, boxes show where the zoomed maps are
+    if (mapView === 'world') for (const k of ['europe', 'asia']) { const z = MAPS[k], a = xy([z.lat0, z.lon0]), b = xy([z.lat0 - z.rows * z.step, z.lon0 + z.cols * z.step]); g.strokeStyle = 'rgba(255,255,255,.55)'; g.setLineDash([3, 2]); g.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); g.setLineDash([]); mapPins.push({ zoom: k, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, r: Math.max(b[0] - a[0], b[1] - a[1]) / 2 }); }
+    const keys = Object.keys(GEO).filter((k) => C.CITIES[k]), inBox = (k, z) => { const [la, lo] = GEO[k]; return lo >= z.lon0 && lo <= z.lon0 + z.cols * z.step && la <= z.lat0 && la >= z.lat0 - z.rows * z.step; };
+    for (const k of keys) {
+      const [x, y] = xy(GEO[k]); if (x < 0 || y < 0 || x > cssW || y > cssH) continue;
+      const on = !!count[k], world = mapView === 'world', boxed = world && (inBox(k, MAPS.europe) || inBox(k, MAPS.asia)), rad = world ? (boxed ? 2.5 : 4) : 5;
+      g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.fillStyle = on ? '#e0413a' : 'rgba(230,236,242,.35)'; g.fill(); if (on) { g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke(); }
+      if (!world) { const c = C.CITIES[k]; g.font = '600 ' + (on ? 11 : 10) + 'px -apple-system, system-ui, sans-serif'; g.fillStyle = on ? '#fff' : 'rgba(255,255,255,.55)'; g.textBaseline = 'middle'; const lbl = c.name + (count[k] > 1 ? ' ×' + count[k] : ''), tw = g.measureText(lbl).width, dir = LDIR[k] || (x + 8 + tw < cssW - 2 ? 'r' : 'l'); g.fillText(lbl, dir === 'r' ? x + 8 : dir === 'l' ? x - 8 - tw : Math.max(2, Math.min(cssW - tw - 2, x - tw / 2)), dir === 'u' ? y - 11 : dir === 'd' ? y + 12 : y); }
+      if (!boxed) mapPins.push({ key: k, x, y, r: 14 });
+    }
+  }
+  function mapTap(e) {
+    const cv = $('pmap'), r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    let best = null, bd = 1e9; for (const p of mapPins) { if (p.zoom) continue; const d = Math.hypot(p.x - x, p.y - y); if (d < p.r && d < bd) { bd = d; best = p; } }
+    if (!best) { const z = mapPins.find((p) => p.zoom && Math.abs(p.x - x) < p.r && Math.abs(p.y - y) < p.r); if (z) { mapView = z.zoom; render(); } return; }
+    const st = C.passportStats(S), has = st.places.some((p) => p.key === best.key), c = C.CITIES[best.key];
+    if (has) stampSheet(best.key); else toast('Not visited yet: ' + c.name + '. Board a train there to collect the stamp.');
+  }
+  // ---------- a stamp's journeys: when, what you did, for how long
+  function stampSheet(k) {
+    const st = C.passportStats(S), list = st.list.filter((p) => (p.key === 'custom' ? 'custom:' + String(p.name).toLowerCase() : p.key) === k).sort((a, b) => (a.date < b.date ? 1 : -1));
+    if (!list.length) return;
+    const p0 = list[0], c = C.CITIES[p0.key], mins = list.reduce((a, p) => a + (Number(p.minutes) || 0), 0);
+    const rows = list.map((p) => {
+      const t = p.txn ? S.ledger.find((x) => x.id === p.txn) : null, act = t ? A(t.activityId) : null, tr = t && t.trip;
+      const what = [act && act.id !== 'study' ? act.name : '', p.subjectId ? C.subjectName(S, p.subjectId) : '', tr && tr.topic ? tr.topic.name : ''].filter(Boolean).join(' · ') || (act ? act.name : 'Journey');
+      const how = tr && tr.past ? ' · logged afterwards' : tr && tr.bigScreen ? ' · big screen' : '';
+      return '<div class="srow"><div><b>' + esc(C.prettyDay(p.date, today())) + '</b><small>' + esc(new Date(p.date + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })) + how + '</small></div><div class="sr2"><span>' + esc(what) + '</span><b>' + C.fmtMins(Number(p.minutes) || 0) + '</b></div></div>';
+    }).join('');
+    openSheet(p0.local + (p0.local !== p0.name ? ' ' + p0.name : ''),
+      '<div class="stamphead"><div class="bigstamp ' + langCls(c ? c.lang : 'en') + '"><b>' + esc(p0.local) + '</b><small>' + esc(p0.reading || p0.name) + '</small></div><div><b>' + list.length + '</b> stamp' + (list.length === 1 ? '' : 's') + '<br><b>' + C.fmtMins(mins) + '</b> on these journeys<br><small class="muted">First ' + esc(new Date(list[list.length - 1].date + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })) + '</small></div></div>' + rows);
+  }
   // ---------- log a journey done earlier (marked as logged afterwards in History)
   function pastJourneySheet() {
     const sa = studyActivity(), kinds = activeActs().filter((x) => x.kind === 'duration' && x.unit === 'minutes' && !['anki', 'exercise'].includes(x.id));
@@ -4188,7 +4279,14 @@ body.riding #nav{display:none}
     draw();
   }
   function closeViewer() { if (viewScene) { viewScene.destroy(); viewScene = null; } if (window.TrainSound) window.TrainSound.stop(); const r = $('ride'); r.classList.remove('on'); r.innerHTML = ''; document.body.classList.remove('riding'); }
-  function closeRide() { if (window.TrainSound) window.TrainSound.stop(); clearInterval(rideTimer); rideTimer = null; if (rideScene) { rideScene.destroy(); rideScene = null; } const r = $('ride'); if (r) { r.classList.remove('on'); r.innerHTML = ''; } document.body.classList.remove('riding'); }
+  // full screen: only the window, with a small overlay for the time; tap ⛶ (or ✕) to come back
+  let rideRemount = null;
+  function rideFull(on) {
+    const root = $('ride'); root.classList.toggle('full', !!on); $('rfull').textContent = on ? '✕' : '⛶'; $('rfull').title = on ? 'Exit full screen' : 'Full screen';
+    try { if (on && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => { }); else if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => { }); } catch (e) { }
+    setTimeout(() => { if (rideRemount) rideRemount(); }, 120);
+  }
+  function closeRide() { window.onresize = null; rideRemount = null; if (window.TrainSound) window.TrainSound.stop(); clearInterval(rideTimer); rideTimer = null; if (rideScene) { rideScene.destroy(); rideScene = null; } const r = $('ride'); if (r) { r.classList.remove('on', 'full'); r.innerHTML = ''; } try { if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); } catch (e) { } document.body.classList.remove('riding'); }
   function arriveSheet() {
     const t = S.timer; if (!t || t.mode !== 'train') return;
     const info = C.timerInfo(t, Date.now()), d = t.trip.dest, full = info.full;
@@ -4309,7 +4407,7 @@ body.riding #nav{display:none}
     if (!st.places.length) return h + '<p class="muted">No stamps yet. Finish a full journey to collect your first.</p></section>';
     const trips = S.ledger.filter((x) => x.trip && C.isLive(S, x)), km = Math.round(trips.reduce((a, x) => a + (x.qty || 0), 0) * 200 / 60);
     h += '<div class="row small"><span><b>' + st.places.length + '</b> places · <b>' + st.stamps + '</b> stamps · <b>' + km.toLocaleString('en-GB') + '</b> km travelled</span></div><div class="stamps">';
-    h += st.places.map((p) => { const c = C.CITIES[p.key]; return '<div class="mini ' + langCls(c ? c.lang : 'en') + '"><b>' + esc(p.local) + '</b><small>' + esc(p.reading || p.name) + '</small><em>×' + p.count + '</em></div>'; }).join('');
+    h += st.places.map((p) => { const c = C.CITIES[p.key], k = p.key === 'custom' ? 'custom:' + String(p.name).toLowerCase() : p.key; return '<button type="button" class="mini ' + langCls(c ? c.lang : 'en') + '" data-a="stampInfo" data-k="' + esc(k) + '"><b>' + esc(p.local) + '</b><small>' + esc(p.reading || p.name) + '</small><em>×' + p.count + '</em></button>'; }).join('');
     return h + '</div></section>';
   }
 
@@ -4511,7 +4609,7 @@ body.riding #nav{display:none}
     const subs = C.subjectTotals(S, from, t), smax = Math.max(1, ...subs.map((x) => x.minutes));
     h += planCard();
     h += paceCard() + coverageCard() + qualityCard() + trendCard() + papersCard();
-    h += passportCard();
+    h += passportCard() + mapCard();
     h += '<div class="sec"><h2>Study</h2></div><div class="tiles">' + tile('Today', C.fmtMins(sm.study.today)) + tile('This week', C.fmtMins(sm.study.week)) + tile('This month', C.fmtMins(sm.study.month)) + tile('Lifetime', C.fmtMins(sm.study.life), 'incl. ' + C.fmtMins(sm.study.ankiLife) + ' Anki') + tile('Anki cards', fmt(ix.life.cards), 'lifetime') + tile('Sessions', C.sumRange((d) => C.entriesOn(S, d).filter((x) => ix.studyIds.has(x.activityId)).length, ix.firstDate || t, t), 'study + Anki') + '</div>';
     h += '<section class="card"><div class="seg">' + ['week', 'month', 'all'].map((p) => btn(p === 'all' ? 'All time' : 'This ' + p, 'subjPeriod', { p }, subjPeriod === p ? 'on' : '')).join('') + '</div>' + (subs.map((x) => '<div class="hrow"><span>' + esc(x.name) + '</span><div class="hbar"><i style="width:' + Math.round(x.minutes / smax * 100) + '%"></i></div><b>' + C.fmtMins(x.minutes) + '</b></div>').join('') || '<p class="muted">No study logged in this period.</p>') + '<small class="muted">Anki minutes are included once. Points are never double-counted.</small></section>';
     const neg = C.neglectedSubjects(S, t, 14);
@@ -4595,6 +4693,7 @@ body.riding #nav{display:none}
     const s = $('search');
     if (s) s.oninput = () => { search = s.value; clearTimeout(window.__st); window.__st = setTimeout(() => { render(); const n = $('search'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 350); };
     const hm = $('heat'); if (hm) hm.scrollLeft = hm.scrollWidth;
+    const pm = $('pmap'); if (pm) { drawMap(); pm.onclick = mapTap; }
     window.scrollTo(0, y);
   }
 
